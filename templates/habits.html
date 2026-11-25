@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+
+{% block title %}Habits{% endblock %}
+{% block heading %}Habits{% endblock %}
+{% block subtitle %}Create, edit, archive and delete habits{% endblock %}
+
+{% block actions %}
+<button class="btn btn-sm" type="button" id="toggleArchived">Show archived</button>
+<button class="btn btn-primary btn-sm" type="button" id="newHabitBtn">＋ New habit</button>
+{% endblock %}
+
+{% block content %}
+<div id="habitsList">
+  <div class="card skeleton"></div>
+  <div class="card skeleton"></div>
+</div>
+
+<!-- Habit create/edit modal -->
+<div class="modal-backdrop" id="habitModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="habitModalTitle">
+    <div class="modal-head">
+      <h2 id="habitModalTitle">New habit</h2>
+      <button class="icon-x" type="button" data-close>×</button>
+    </div>
+    <form id="habitForm">
+      <div class="modal-body">
+        <div id="formErrors" class="hidden"></div>
+
+        <div class="field">
+          <label for="fName">Name *</label>
+          <input type="text" id="fName" maxlength="120" required placeholder="e.g. Practice mathematics">
+        </div>
+
+        <div class="field">
+          <label for="fDescription">Description</label>
+          <textarea id="fDescription" rows="2" maxlength="2000" placeholder="Optional context (no judgements, just facts)"></textarea>
+        </div>
+
+        <div class="grid grid-2">
+          <div class="field">
+            <label for="fCategory">Category</label>
+            <select id="fCategory"></select>
+            <div class="help">Need another one? <a href="#" id="addCategoryLink">Add a custom category</a></div>
+          </div>
+          <div class="field">
+            <label for="fType">Tracking type *</label>
+            <select id="fType">
+              <option value="boolean">Yes / No</option>
+              <option value="duration">Duration (minutes)</option>
+              <option value="count">Count</option>
+              <option value="quantity">Quantity (numeric + unit)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-2" id="targetFields">
+          <div class="field">
+            <label for="fTarget">Target value *</label>
+            <input type="number" id="fTarget" min="0.01" step="any" placeholder="e.g. 60">
+          </div>
+          <div class="field">
+            <label for="fUnit">Target unit</label>
+            <input type="text" id="fUnit" maxlength="30" placeholder="e.g. minutes, pages, km">
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Schedule *</label>
+          <div class="segmented" id="scheduleSeg">
+            <button type="button" data-schedule="daily" class="active">Every day</button>
+            <button type="button" data-schedule="weekly">Selected weekdays</button>
+          </div>
+        </div>
+
+        <div class="field hidden" id="weekdayField">
+          <label>Weekdays</label>
+          <div class="checkbox-row" id="weekdayBoxes">
+            <label class="chip"><input type="checkbox" value="0">Mon</label>
+            <label class="chip"><input type="checkbox" value="1">Tue</label>
+            <label class="chip"><input type="checkbox" value="2">Wed</label>
+            <label class="chip"><input type="checkbox" value="3">Thu</label>
+            <label class="chip"><input type="checkbox" value="4">Fri</label>
+            <label class="chip"><input type="checkbox" value="5">Sat</label>
+            <label class="chip"><input type="checkbox" value="6">Sun</label>
+          </div>
+          <div class="help">Only scheduled days count towards completion rates.</div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" type="button" data-close>Cancel</button>
+        <button class="btn btn-primary" type="submit" id="saveHabitBtn">Save habit</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Custom category modal -->
+<div class="modal-backdrop" id="categoryModal">
+  <div class="modal" role="dialog" aria-modal="true" style="max-width:400px">
+    <div class="modal-head">
+      <h2>New category</h2>
+      <button class="icon-x" type="button" data-close>×</button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label for="fCategoryName">Category name *</label>
+        <input type="text" id="fCategoryName" maxlength="60" placeholder="e.g. Music">
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" data-close>Cancel</button>
+      <button class="btn btn-primary" type="button" id="saveCategoryBtn">Add category</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/habits.js') }}"></script>
+{% endblock %}

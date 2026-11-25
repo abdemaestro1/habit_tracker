@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+
+{% block title %}Settings{% endblock %}
+{% block heading %}Settings{% endblock %}
+{% block subtitle %}Appearance, data management and privacy{% endblock %}
+
+{% block content %}
+<div class="grid grid-2">
+  <div class="card">
+    <div class="card-head"><div><h2>Appearance</h2><p>Stored in this browser only</p></div></div>
+    <div class="row between">
+      <div>
+        <strong>Theme</strong>
+        <div class="small muted">Light by default, optional dark theme.</div>
+      </div>
+      <button class="btn btn-sm" type="button" id="themeBtn">Toggle theme</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><div><h2>Data overview</h2><p>Everything lives in a local SQLite file</p></div></div>
+    <dl class="kv">
+      <dt>Habits</dt><dd id="statHabits">{{ habit_count }}</dd>
+      <dt>Archived habits</dt><dd id="statArchived">{{ archived_count }}</dd>
+      <dt>Records</dt><dd id="statRecords">{{ record_count }}</dd>
+      <dt>Database</dt><dd class="mono">actionlog.db</dd>
+    </dl>
+  </div>
+</div>
+
+<div class="card mt-3" id="sample-data">
+  <div class="card-head">
+    <div>
+      <h2>Sample (demonstration) data</h2>
+      <p>Optional. Generated rows are flagged as demo everywhere and can be removed in one click.</p>
+    </div>
+    <span class="badge {{ 'demo' if demo_active else '' }}" id="demoBadge">
+      {{ 'demo data present' if demo_active else 'no demo data' }}
+    </span>
+  </div>
+  <div class="row">
+    <button class="btn btn-primary" type="button" id="genDemoBtn">Generate 90 days of sample data</button>
+    <button class="btn btn-danger {{ 'hidden' if not demo_active }}" type="button" id="clearDemoBtn">Remove all sample data</button>
+    <span class="small muted">Sample data never touches your own habits and records.</span>
+  </div>
+</div>
+
+<div class="card mt-3">
+  <div class="card-head"><div><h2>Backup &amp; restore</h2><p>Full JSON export of every habit and record</p></div></div>
+  <div class="row">
+    <a class="btn" href="/api/backup" download>⇩ Download JSON backup</a>
+    <button class="btn" type="button" id="restorePickBtn">⇧ Restore from backup…</button>
+    <input type="file" id="restoreFile" accept="application/json,.json" class="hidden">
+  </div>
+  <div class="small muted mt-1">
+    Restore mode:
+    <label style="margin:0 14px 0 4px"><input type="radio" name="restoreMode" value="merge" checked> Merge (never overwrites existing records)</label>
+    <label><input type="radio" name="restoreMode" value="replace"> Replace everything</label>
+  </div>
+  <div id="restoreResult" class="mt-2"></div>
+</div>
+
+<div class="card mt-3">
+  <div class="card-head"><div><h2>Categories</h2><p>Custom categories are available in the habit form</p></div></div>
+  <div class="row mb-2">
+    <input type="text" id="newCategory" maxlength="60" placeholder="New category name" style="max-width:260px">
+    <button class="btn btn-sm" type="button" id="addCategoryBtn">Add</button>
+  </div>
+  <div class="checkbox-row" id="categoryList"></div>
+</div>
+
+<div class="card mt-3">
+  <div class="card-head"><div><h2>Danger zone</h2><p>Irreversible actions</p></div></div>
+  <div class="row">
+    <button class="btn btn-danger" type="button" id="resetBtn">Delete ALL habits and records</button>
+    <span class="small muted">Categories are kept. Download a backup first.</span>
+  </div>
+</div>
+
+<div class="card mt-3">
+  <div class="card-head"><div><h2>Privacy</h2></div></div>
+  <ul class="trend-list">
+    <li>All data is stored in a local SQLite file on this computer.</li>
+    <li>No account, no cloud sync, no external AI APIs, no ads, no analytics tracking.</li>
+    <li>Charts use a locally vendored copy of Chart.js — no requests leave your machine.</li>
+    <li>ActionLog describes recorded behaviour only. It never diagnoses personality
+        traits or mental health conditions.</li>
+  </ul>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/settings.js') }}"></script>
+{% endblock %}

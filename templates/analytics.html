@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+
+{% block title %}Analytics{% endblock %}
+{% block heading %}Analytics{% endblock %}
+{% block subtitle %}<span id="periodLabel">Loading…</span>{% endblock %}
+
+{% block actions %}
+<div class="row" style="gap:8px">
+  <input type="date" id="customStart" aria-label="Start date" style="width:150px">
+  <span class="muted">→</span>
+  <input type="date" id="customEnd" aria-label="End date" style="width:150px">
+  <button class="btn btn-sm" type="button" id="applyCustom">Apply</button>
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="pill-tabs mb-2" id="periodTabs">
+  {% for p in period_presets %}
+  <button type="button" data-period="{{ p.id }}">
+    {{ p.label }}<span class="kind">{{ 'rolling' if p.kind == 'rolling' else 'calendar' if p.kind == 'calendar' else '' }}</span>
+  </button>
+  {% endfor %}
+</div>
+
+<div class="row small muted mb-2" id="periodExplain">
+  <span class="badge" id="kindBadge">calendar</span>
+  <span id="periodRange"></span>
+  <span>· compared with <strong id="prevRange"></strong></span>
+</div>
+
+<div class="stat-grid" id="statGrid">
+  <div class="stat skeleton"></div>
+  <div class="stat skeleton"></div>
+  <div class="stat skeleton"></div>
+  <div class="stat skeleton"></div>
+</div>
+
+<div class="grid grid-2 mt-3">
+  <div class="card">
+    <div class="card-head">
+      <div><h2>A · Completion trend</h2><p>Daily completion rate · gaps = no confirmed data</p></div>
+    </div>
+    <div class="chart-box"><canvas id="trendChart"></canvas></div>
+  </div>
+  <div class="card">
+    <div class="card-head">
+      <div><h2>B · Activity distribution</h2><p>Completed actions per habit</p></div>
+    </div>
+    <div class="chart-box"><canvas id="distChart"></canvas></div>
+  </div>
+</div>
+
+<div class="grid grid-2 mt-3">
+  <div class="card">
+    <div class="card-head">
+      <div><h2>C · Time investment</h2><p>Minutes recorded in duration habits</p></div>
+    </div>
+    <div class="chart-box"><canvas id="timeChart"></canvas></div>
+  </div>
+  <div class="card">
+    <div class="card-head">
+      <div><h2>G · Weekday performance</h2><p>Completion rate by day of week (Mon–Sun)</p></div>
+    </div>
+    <div class="chart-box"><canvas id="weekdayChart"></canvas></div>
+  </div>
+</div>
+
+<div class="card mt-3">
+  <div class="card-head">
+    <div><h2>D · Calendar heatmap</h2><p>Activity intensity for the selected period · hover for exact values</p></div>
+  </div>
+  <div id="heatmap"></div>
+  <div class="hm-legend">
+    <span>Less</span>
+    <span class="hm-cell"></span>
+    <span class="hm-cell l1"></span>
+    <span class="hm-cell l2"></span>
+    <span class="hm-cell l3"></span>
+    <span class="hm-cell l4"></span>
+    <span>More</span>
+    <span class="muted" style="margin-left:10px">· lighter days have fewer completed actions</span>
+  </div>
+</div>
+
+<div class="grid grid-2 mt-3">
+  <div class="card">
+    <div class="card-head">
+      <div><h2>E · Weekly comparison</h2><p>ISO weeks (Mon–Sun) inside the period</p></div>
+    </div>
+    <div class="chart-box"><canvas id="weekChart"></canvas></div>
+  </div>
+  <div class="card">
+    <div class="card-head">
+      <div><h2>F · Monthly comparison</h2><p>Current month vs previous month</p></div>
+    </div>
+    <div class="chart-box"><canvas id="monthChart"></canvas></div>
+  </div>
+</div>
+
+<div class="card mt-3">
+  <div class="card-head">
+    <div><h2>G · Habit performance</h2><p>Select a habit to inspect it individually</p></div>
+    <select id="habitSelect" style="max-width:280px"></select>
+  </div>
+  <div class="chart-box short"><canvas id="habitChart"></canvas></div>
+  <div class="table-wrap mt-2">
+    <table class="data" id="habitTable">
+      <thead>
+        <tr>
+          <th>Habit</th>
+          <th class="num">Scheduled</th>
+          <th class="num">Completed</th>
+          <th class="num">Not completed</th>
+          <th class="num">Skipped</th>
+          <th class="num">Not recorded</th>
+          <th class="num">Rate</th>
+          <th class="num">Coverage</th>
+          <th class="num">Attainment</th>
+          <th class="num">Streak</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/analytics.js') }}"></script>
+{% endblock %}

@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard{% endblock %}
+{% block heading %}Dashboard{% endblock %}
+{% block subtitle %}<span id="dashDate">Loading…</span>{% endblock %}
+{% block actions %}
+<button class="btn btn-sm" id="refreshBtn" type="button">↻ Refresh</button>
+<a class="btn btn-primary btn-sm" href="/tracker">＋ Record today</a>
+{% endblock %}
+
+{% block content %}
+<div id="dashRoot">
+  <div class="stat-grid" id="statGrid">
+    <div class="stat skeleton"></div>
+    <div class="stat skeleton"></div>
+    <div class="stat skeleton"></div>
+    <div class="stat skeleton"></div>
+  </div>
+</div>
+
+<div class="grid grid-2 mt-3">
+  <div class="card">
+    <div class="card-head">
+      <div>
+        <h2>Completion trend</h2>
+        <p>Daily completion rate · last 30 days · gaps mean no confirmed data</p>
+      </div>
+    </div>
+    <div class="chart-box" id="trendBox"><canvas id="trendChart"></canvas></div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <div>
+        <h2>Weekly activity</h2>
+        <p>This week (Mon–Sun)</p>
+      </div>
+      <a class="btn btn-ghost btn-sm" href="/analytics?period=this_week">Details →</a>
+    </div>
+    <div class="chart-box" id="weekBox"><canvas id="weekChart"></canvas></div>
+  </div>
+</div>
+
+<div class="card mt-3">
+  <div class="card-head">
+    <div>
+      <h2>Activity heatmap</h2>
+      <p>Daily completed actions · trailing 16 weeks · hover a day for exact values</p>
+    </div>
+  </div>
+  <div id="heatmap"></div>
+  <div class="hm-legend">
+    <span>Less</span>
+    <span class="hm-cell"></span>
+    <span class="hm-cell l1"></span>
+    <span class="hm-cell l2"></span>
+    <span class="hm-cell l3"></span>
+    <span class="hm-cell l4"></span>
+    <span>More</span>
+    <span class="muted" style="margin-left:10px">· empty = nothing scheduled or nothing recorded</span>
+  </div>
+</div>
+
+<div class="card mt-3">
+  <div class="card-head">
+    <div>
+      <h2>Recent activity</h2>
+      <p>Latest saved records</p>
+    </div>
+    <a class="btn btn-ghost btn-sm" href="/tracker">Open tracker →</a>
+  </div>
+  <div id="recentList" class="muted small">Loading…</div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

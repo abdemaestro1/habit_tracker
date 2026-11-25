@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+
+{% block title %}Error {{ code }}{% endblock %}
+{% block heading %}Error {{ code }}{% endblock %}
+{% block subtitle %}{{ message }}{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="empty">
+    <div class="empty-icon">!</div>
+    <h3>{{ message }}</h3>
+    <p>The requested page could not be found or the server hit an unexpected error.</p>
+    <a class="btn btn-primary" href="/">Back to dashboard</a>
+  </div>
+</div>
+{% endblock %}

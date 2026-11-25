@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <!-- ANTI-FOUC: apply the saved theme BEFORE any CSS is parsed so the very
+       first paint is already dark. This runs synchronously during HTML parse,
+       ahead of <link rel=stylesheet>, so Chromium can never paint light. -->
+  <script>
+    (function () {
+      var theme = "light";
+      try {
+        theme = localStorage.getItem("actionlog-theme") || "light";
+      } catch (e) { /* private mode: keep the default light */ }
+      document.documentElement.setAttribute(
+        "data-theme",
+        theme === "dark" ? "dark" : "light"
+      );
+    })();
+  </script>
+  <meta name="color-scheme" content="dark light">
+  <!-- First-paint fallback: the browser must never paint its default white,
+       even if style.css is slow. Dark theme paints dark immediately. -->
+  <style>
+    html { background: #f5f6f8; color-scheme: light; }
+    html[data-theme="dark"] { background: #0f1115; color-scheme: dark; }
+    html[data-theme="dark"] body { background: #0f1115; }
+    /* Cross-document view transition: sidebar <a href> links are full page
+       loads; this cross-fades them so there is no blank frame between pages.
+       It MUST stay in this inline style — Chromium checks the opt-in during
+       HTML parse, and a rule that only arrives later via the external
+       style.css aborts the transition with "ViewTransition opt-in disabled". */
+    @view-transition { navigation: auto; }
+  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="ActionLog - local-first personal behaviour analytics.">
+  <title>{% block title %}Dashboard{% endblock %} · ActionLog</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%232563eb'/><path d='M28 52l16 16 30-34' stroke='white' stroke-width='12' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+</head>
+<body>
+  <div class="nav-progress" id="navProgress" aria-hidden="true"><span></span></div>
+
+  <div class="app">
+    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <span class="brand-mark">A</span>
+        ActionLog
+      </div>
+
+      <nav>
+        <a class="nav-link {% if request.path == '/' %}active{% endif %}" href="/">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+          Dashboard
+        </a>
+        <a class="nav-link {% if request.path.startswith('/tracker') %}active{% endif %}" href="/tracker">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          Daily Tracker
+        </a>
+        <a class="nav-link {% if request.path.startswith('/habits') %}active{% endif %}" href="/habits">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1.5"/><circle cx="3.5" cy="12" r="1.5"/><circle cx="3.5" cy="18" r="1.5"/></svg>
+          Habits
+        </a>
+        <a class="nav-link {% if request.path.startswith('/analytics') %}active{% endif %}" href="/analytics">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg>
+          Analytics
+        </a>
+        <a class="nav-link {% if request.path.startswith('/reports') %}active{% endif %}" href="/reports">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>
+          Reports
+        </a>
+        <a class="nav-link {% if request.path.startswith('/settings') %}active{% endif %}" href="/settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          Settings
+        </a>
+        <span class="nav-indicator" id="navIndicator" aria-hidden="true"></span>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button class="btn btn-ghost btn-sm" id="themeToggle" type="button" title="Toggle dark mode">
+          <span id="themeIcon">◐</span> <span id="themeLabel">Dark theme</span>
+        </button>
+        <div class="sidebar-note">Local-first · no account · no tracking</div>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div class="row">
+          <button class="btn btn-ghost menu-btn" id="menuBtn" type="button" aria-label="Open menu">☰</button>
+          <div>
+            <h1 id="pageTitle">{% block heading %}Dashboard{% endblock %}</h1>
+            <div class="subtitle" id="pageSubtitle">{% block subtitle %}{% endblock %}</div>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <button class="palette-trigger" id="paletteBtn" type="button"
+                  title="Search pages and actions (Ctrl/⌘ + K)" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+            <span class="palette-trigger-label">Jump to…</span>
+            <kbd id="paletteKbd">Ctrl K</kbd>
+          </button>
+          <div class="row" id="topbarActions">{% block actions %}{% endblock %}</div>
+        </div>
+      </header>
+
+      <main class="content">
+        {% if has_demo_data %}
+        <div class="demo-banner">
+          <span>⚠ Demonstration data is present. Habits and records marked as demo are included in all statistics.</span>
+          <a href="/settings#sample-data">Manage sample data →</a>
+        </div>
+        {% endif %}
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts"></div>
+  <div class="hm-tip" id="hmTip"></div>
+
+  <!-- Command palette (Ctrl/⌘ + K, or "/" ) -->
+  <div class="palette-backdrop" id="paletteBackdrop" hidden>
+    <div class="palette" role="dialog" aria-modal="true" aria-label="Command palette">
+      <div class="palette-input-row">
+        <svg class="palette-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+        <input id="paletteInput" type="text" autocomplete="off" spellcheck="false"
+               placeholder="Jump to a page or run an action…"
+               aria-label="Command palette search">
+        <kbd>Esc</kbd>
+      </div>
+      <ul class="palette-list" id="paletteList" role="listbox"></ul>
+      <div class="palette-empty" id="paletteEmpty" hidden>No matches.</div>
+      <div class="palette-foot">
+        <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
+        <span><kbd>↵</kbd> open</span>
+        <span><kbd>g</kbd> then <kbd>d</kbd>/<kbd>t</kbd>/<kbd>a</kbd>… quick pages</span>
+        <span><kbd>Esc</kbd> close</span>
+      </div>
+    </div>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/chart.umd.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/common.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

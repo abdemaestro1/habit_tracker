@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+
+{% block title %}Daily Tracker{% endblock %}
+{% block heading %}Daily Tracker{% endblock %}
+{% block subtitle %}<span id="trackerDateLabel">Loading…</span>{% endblock %}
+
+{% block actions %}
+<a class="btn btn-sm" href="/habits">Manage habits</a>
+{% endblock %}
+
+{% block content %}
+<div class="tracker-head mb-2">
+  <div class="date-nav">
+    <button type="button" id="prevDay" title="Previous day">‹</button>
+    <input type="date" id="datePicker" aria-label="Select date">
+    <button type="button" id="nextDay" title="Next day">›</button>
+  </div>
+  <button class="btn btn-sm" type="button" id="todayBtn">Today</button>
+  <span class="badge" id="dayStatus"></span>
+  <div style="flex:1"></div>
+  <button class="btn btn-sm" type="button" id="markAllBtn" title="Mark every scheduled habit as completed">
+    ✓ Mark all completed
+  </button>
+</div>
+
+<div id="trackerList">
+  <div class="habit-row skeleton"></div>
+  <div class="habit-row skeleton"></div>
+</div>
+
+<div class="card mt-3">
+  <div class="card-head">
+    <div>
+      <h2>Status legend</h2>
+      <p>How each state is counted</p>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead>
+        <tr><th>Status</th><th>Meaning</th><th>Counted in completion rate?</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><span class="badge completed">Completed</span></td>
+          <td>The action was performed.</td>
+          <td>Yes (numerator)</td>
+        </tr>
+        <tr>
+          <td><span class="badge not_completed">Not completed</span></td>
+          <td>You confirmed the action did not happen (includes partial progress).</td>
+          <td>Yes (denominator)</td>
+        </tr>
+        <tr>
+          <td><span class="badge skipped">Skipped</span></td>
+          <td>Deliberately not attempted today.</td>
+          <td>No — reported separately</td>
+        </tr>
+        <tr>
+          <td><span class="badge not_recorded">Not recorded</span></td>
+          <td>No record stored. May simply be forgotten — not a confirmed failure.</td>
+          <td>No — reported as missing data</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/tracker.js') }}"></script>
+{% endblock %}
