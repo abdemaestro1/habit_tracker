@@ -89,15 +89,34 @@ class _FlaskClient:
 # ---------------------------------------------------------------------------
 @pytest.fixture()
 def db_engine(tmp_path):
-    """Fresh schema on a per-test temporary SQLite file."""
+    """Fresh schema on a per-test database.
+
+    Defaults to a temporary SQLite file so the suite runs with no external
+    services. Set ``ACTIONLOG_TEST_DATABASE_URL`` to run the *same* tests
+    against a real server (PostgreSQL) — the schema is dropped and rebuilt
+    for every test, so isolation is identical either way. Running against a
+    real server catches SQL dialect problems SQLite would silently accept.
+    """
     from sqlalchemy import create_engine
 
     from app.core.database import Base
     from app import models  # noqa: F401  (register metadata)
 
-    url = f"sqlite:///{tmp_path / 'test.db'}"
-    engine = create_engine(url, connect_args={"check_same_thread": False})
-    Base.metadata.create_all(engine)
+    url = os.environ.get("ACTIONLOG_TEST_DATABASE_URL") or (
+        f"sqlite:///{tmp_path / 'test.db'}"
+    )
+    kwargs: dict = {"pool_pre_ping": True}
+    if url.startswith("sqlite"):
+        kwargs["connect_args"] = {"check_same_thread": False}
+
+    engine = create_engine(url, **kwargs)
+    if url.startswith("sqlite"):
+        Base.metadata.create_all(engine)
+    else:
+        # Real server: rebuild only the tables this app owns so every test
+        # starts from an empty, identical schema.
+        Base.metadata.drop_all(engine)
+        Base.metadata.create_all(engine)
     yield engine
     engine.dispose()
 

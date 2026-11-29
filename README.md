@@ -4,11 +4,9 @@
 
 > "Don't measure how productive you feel. Measure what you actually do."
 
-ActionLog helps you understand your behaviour objectively through recorded
-actions and historical data: define habits, record them every day, monitor
-consistency, visualise trends, compare periods, and generate factual reports.
+ActionLog helps you understand your behaviour objectively through recorded actions and historical data: define habits, record them every day, monitor consistency, visualise trends, compare periods, and generate factual reports.
 
-- **100% local** — data lives in a SQLite file on your computer.
+- **100% local** — your data lives in a local PostgreSQL database on your machine.
 - **No account, no cloud, no ads, no analytics, no AI APIs.**
 - Every number shown in the UI is computed from your own records.
 
@@ -21,9 +19,11 @@ consistency, visualise trends, compare periods, and generate factual reports.
 | **Dashboard** | Active habits, today's progress, completion rate, time invested, consistency streak, weekly overview, 30-day completion trend, 16-week calendar heatmap, recent activity. |
 | **Daily Tracker** | Pick any date and record every habit: completed / not completed / skipped, actual values, notes. Saves immediately (no page reload), with per-habit history dots for quick editing of previous days. |
 | **Habits** | Create, edit, archive and delete habits. Four tracking types, custom categories, daily or selected-weekday schedules. |
-| **Analytics** | Today / last 7 days / this week / last week / this month / last month / last 30 days / custom range. Seven interactive charts plus a per-habit performance table. |
+| **Calendar** | Month grid plotting scheduled / completed / missed / skipped habits, goals, milestones and reminders, with a date-range filter. |
+| **Goals** | Long-term outcomes with milestones and manual or habit-computed progress. **Progress never auto-completes a goal** — reaching 100 % or finishing every milestone never closes it; only an explicit status change does. |
+| **Analytics** | Today / last 7 days / this week / … / custom range. Seven interactive charts plus a per-habit performance table. |
 | **Reports** | Factual report for a period: headline numbers, best & weakest habits, most active weekdays, previous-period comparison, observable trends, charts. Print / Save-as-PDF, CSV export, JSON backup. |
-| **Settings** | Light/dark theme, sample data generator (clearly flagged as demo), JSON backup & restore, category management, full reset, privacy notes. |
+| **Notifications & Reminders** | One-time / daily / weekly / monthly reminders with a due-tick scheduler, snooze/dismiss/complete actions, and a notification feed. |
 
 ### Tracking types
 
@@ -47,69 +47,115 @@ Unscheduled days are never counted. **Not recording is not the same as failing.*
 
 ---
 
-## 2. Requirements
+## 2. Stack
 
-- Python **3.10+** (tested on 3.11)
-- Flask, SQLAlchemy, pytest (see `requirements.txt`)
-
-No Node.js, no build step, no Docker, no external services.
+| Layer | Technology |
+|---|---|
+| Frontend | **Next.js 16** (App Router, React 19, TanStack Query, Tailwind + FullCalendar) |
+| Backend API | **FastAPI** (Python 3.11, SQLAlchemy 2, Pydantic) |
+| Database | **PostgreSQL 16** (via `docker-compose`, `actionlog-postgres` on `:5432`) |
+| Migrations | **Alembic** (initial revision mirrors the legacy SQLite DDL) |
+| Tests | **pytest** (backend) + **Playwright** (E2E, installed Edge — no download) |
+| Reminders | APScheduler tick loop (naive local datetimes, dedup via `UNIQUE(reminder_id, scheduled_for)`) |
 
 ---
 
-## 3. Installation & execution
+## 3. Requirements
+
+- **Docker Desktop** (for PostgreSQL) — or a local PostgreSQL 16 instance
+- **Node.js 20+** (frontend)
+- **Python 3.10+** (tested on 3.11) (backend)
+
+---
+
+## 4. Installation & running
+
+### 4.1 Database
 
 ```bash
-# 1. (optional but recommended) create a virtual environment
-python -m venv .venv
-# Windows:
-.venv\Scripts\activate
-# macOS / Linux:
-source .venv/bin/activate
+docker compose up -d        # starts actionlog-postgres on 127.0.0.1:5432
+```
 
-# 2. install dependencies
+Connection: `postgresql+psycopg://actionlog:actionlog_local_dev@127.0.0.1:5432/actionlog`
+
+### 4.2 Backend
+
+```bash
+cd backend
+python -m venv .venv
+# Windows:  .venv\Scripts\activate
+# macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 
-# 3. run the application
-python app.py
+# copy the example env and adjust if needed
+cp .env.example .env          # Windows: copy .env.example .env
+
+# create the schema
+alembic upgrade head
+
+# run the API (port 8000)
+uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Then open **http://127.0.0.1:5000/** in your browser.
+The API is reachable at **http://127.0.0.1:8000** (docs at `/docs`).
 
-The database file `actionlog.db` is created automatically on first run,
-next to `app.py`. To put it somewhere else:
+### 4.3 Frontend
 
 ```bash
-set ACTIONLOG_DATABASE=D:\backups\actionlog.db     # Windows
-export ACTIONLOG_DATABASE=~/actionlog.db           # macOS / Linux
+cd frontend
+npm install
+npm run dev                   # http://localhost:3000
 ```
 
-### Running the tests
+The frontend talks to the API at `http://localhost:8000` by default. The backend
+CORS allowlist is `ACTIONLOG_FRONTEND_ORIGIN=http://localhost:3000` — use
+`localhost` (not `127.0.0.1`) in the browser or every API call will be blocked.
+
+### 4.4 Importing legacy data (optional)
 
 ```bash
-python -m pytest
+python scripts/import_sqlite.py     # copies the legacy actionlog.db into PostgreSQL
 ```
 
-The suite covers the statistics engine (completion rate, coverage, streaks,
-attainment, aggregation consistency), period/date math, and the habit +
-tracker APIs (87 tests).
-
-Optional browser end-to-end test (requires `pip install playwright` and a
-running app — uses your installed Edge, no browser download):
+The import is idempotent: a second run inserts 0 rows. After importing, verify
+row-for-row parity against the legacy file:
 
 ```bash
-python app.py                # in one terminal
-python scripts/e2e_smoke.py  # in another
+python scripts/verify_parity.py     # exits 0 when every row matches
 ```
 
-It drives the real UI: creates a habit, records it, and verifies that the
-Dashboard, Analytics and Reports all pick up the change (21 checks).
+### 4.5 Running the tests
+
+```bash
+cd backend
+pytest                              # 140 tests, SQLite by default
+
+# run the same suite against real PostgreSQL:
+ACTIONLOG_TEST_DATABASE_URL="postgresql+psycopg://actionlog:actionlog_local_dev@127.0.0.1:5432/actionlog" pytest
+```
+
+### 4.6 End-to-end (browser) tests
+
+Requires both servers running (API on `:8000`, frontend on `:3000`):
+
+```bash
+pip install playwright
+python scripts/e2e_frontend.py
+```
+
+Uses your installed **Edge** (`channel="msedge"`, no browser download) and covers:
+tracker CRUD (create → record → reload → status change → delete),
+goal + milestone flow (including "progress never auto-completes"),
+reminder tick (dedup on re-tick), and the calendar view.
+It is non-destructive — it creates uniquely named `E2E <tag>` entities and
+removes them afterwards, so it is safe against a populated database.
 
 ---
 
-## 4. How statistics are calculated
+## 5. How statistics are calculated
 
-All pages use the same engine (`services/statistics.py`), so the Dashboard,
-Analytics and Reports always agree.
+All pages use the same engine (`backend/app/services/statistics.py`), so the
+Dashboard, Analytics and Reports always agree.
 
 **Completion rate**
 
@@ -131,7 +177,7 @@ coverage = (completed + not_completed + skipped) / scheduled × 100
   respected); a record stored on an unscheduled day is ignored.
 - Each record is counted **exactly once** per habit (aggregates are the sum of
   per-habit summaries — verified by tests).
-- `rate` is `null` (shown as “—”, chart gap) when there are no confirmed
+- `rate` is `null` (shown as "—", chart gap) when there are no confirmed
   decisions — a day with zero recorded decisions is *unknown*, not 0 %.
 - **Target attainment** = Σ actual / Σ target over recorded values, e.g.
   target 60 min, recorded 45 → 75 %.
@@ -156,25 +202,25 @@ coverage = (completed + not_completed + skipped) / scheduled × 100
 
 ---
 
-## 5. Data backup & privacy
+## 6. Data backup & privacy
 
-- Everything is stored in **`actionlog.db`** (SQLite). Copy that file for a
-  complete backup, or use **Settings → Download JSON backup**.
+- Everything is stored in **PostgreSQL**. Use **Settings → Download JSON backup**
+  for a portable copy, or back up the database with `pg_dump`.
 - **Restore** supports two modes:
   - *Merge* — adds habits/records from the backup and **never overwrites**
     existing records.
   - *Replace* — wipes current habits/records first (asks for confirmation).
 - Habit records are updated **in place** (same row, same id, creation time
   preserved) so history stays stable.
-- The app never contacts the network. Chart.js is vendored in
-  `static/js/chart.umd.js`; fonts are system fonts.
+- The app never contacts the network beyond your own API. Fonts are system
+  fonts; charts are rendered locally.
 - ActionLog **describes** recorded behaviour. It never diagnoses personality
   traits or mental health conditions, and reports never invent explanations
   for why you behaved a certain way.
 
 ---
 
-## 6. Sample (demonstration) data
+## 7. Sample (demonstration) data
 
 Optional, for exploring the charts before you have real data:
 
@@ -187,58 +233,48 @@ Deleting them never touches your own data.
 
 ---
 
-## 7. Project structure
+## 8. Project structure
 
 ```
 ActionLog/
-├── app.py                  # application factory + entry point
-├── config.py               # configuration (DB path, limits)
-├── requirements.txt
-├── pytest.ini
+├── docker-compose.yml          # PostgreSQL 16 (actionlog-postgres)
+├── README.md
 │
-├── models/
-│   ├── __init__.py         # engine, scoped session, category seeding
-│   ├── habit.py            # Habit + Category
-│   └── habit_record.py     # HabitRecord (one row per habit per day)
+├── backend/
+│   ├── app/
+│   │   ├── main.py             # FastAPI app + CORS + scheduler startup
+│   │   ├── core/config.py      # settings (ACTIONLOG_* env vars)
+│   │   ├── models/             # SQLAlchemy models (habit, record, goal,
+│   │   │                       #   milestone, reminder, notification, …)
+│   │   ├── api/                # routers: habits, tracker, goals, milestones,
+│   │   │                       #   reminders, notifications, calendar,
+│   │   │                       #   analytics, reports, settings
+│   │   ├── services/           # statistics engine, date utils, validation,
+│   │   │                       #   reminder scheduler, sample data
+│   │   └── schemas/            # Pydantic request/response models
+│   ├── alembic/                # migrations
+│   │   └── versions/2dc4741c2349_initial_schema_mirroring_legacy_sqlite_.py
+│   ├── alembic.ini
+│   ├── scripts/
+│   │   ├── import_sqlite.py    # legacy → PostgreSQL import (idempotent)
+│   │   └── verify_parity.py    # row-for-row parity gate vs legacy SQLite
+│   ├── tests/                  # conftest.py honours ACTIONLOG_TEST_DATABASE_URL
+│   └── requirements.txt
 │
-├── routes/
-│   ├── dashboard.py        # / and /api/dashboard
-│   ├── tracker.py          # /tracker, /api/tracker, /api/records*
-│   ├── habits.py           # /habits, /api/habits*, /api/categories*
-│   ├── analytics.py        # /analytics, /api/analytics
-│   ├── reports.py          # /reports, /api/report, CSV export, JSON backup
-│   └── settings.py         # /settings, sample data, restore, reset
+├── frontend/
+│   ├── src/app/                # App Router pages: dashboard, tracker, habits,
+│   │                           #   goals, calendar, analytics, insights,
+│   │                           #   reports, notifications, settings
+│   ├── src/components/         # Sidebar, Toast, ui primitives
+│   ├── src/lib/                # api client, TanStack Query hooks, types
+│   └── package.json
 │
-├── services/
-│   ├── statistics.py       # THE calculation engine (pure, unit-tested)
-│   ├── reports.py          # factual report builder
-│   ├── date_utils.py       # periods, ISO weeks, month math
-│   ├── validation.py       # input validation for all payloads
-│   └── sample_data.py      # optional demo generator (is_demo = True)
+├── scripts/
+│   ├── e2e_frontend.py         # Playwright E2E (tracker CRUD, goals, reminder
+│   │                           #   tick, calendar) — non-destructive
+│   └── e2e_smoke.py            # legacy smoke test (kept for reference)
 │
-├── templates/              # Jinja2: base, dashboard, tracker, habits,
-│   └── …                   #   analytics, reports, settings, error
-│
-├── static/
-│   ├── css/style.css       # design system (light + dark theme)
-│   └── js/
-│       ├── chart.umd.js    # Chart.js 4.4.7 (vendored, MIT)
-│       ├── common.js       # API helper, toasts, theme, chart defaults
-│       ├── dashboard.js    ├── tracker.js
-│       ├── habits.js       ├── analytics.js
-│       ├── reports.js      └── settings.js
-│
-├── tests/
-│   ├── conftest.py         # isolated temp-database fixtures
-│   ├── test_statistics.py  # exact numbers for known sample records
-│   ├── test_habits.py      # CRUD, tracker APIs, exports, restore
-│   └── test_date_ranges.py # every period preset + calendar math
-│
-├── scripts/                # developer checks (not needed to run the app)
-│   ├── e2e_smoke.py        # Playwright UI test against a running app
-│   └── check_dom_ids.py    # static check: JS DOM references resolve
-│
-└── README.md
+└── legacy/                     # the original Flask/SQLite app (reference)
 ```
 
 **Design notes**
@@ -248,20 +284,21 @@ ActionLog/
 - Statistics functions are pure (habits + records + dates in, dicts out).
 - The tracker upserts by `(habit_id, date)` — editing a record never creates a
   duplicate row.
+- Reminders are persistent and idempotent: every firing is a `reminder_events`
+  row, deduplicated by `UNIQUE(reminder_id, scheduled_for)`.
 
 ---
 
-## 8. Extending: personal experiments (v2)
+## 9. Extending: personal experiments
 
-The architecture already supports the planned experiment module:
+The architecture already supports a future experiment module:
 
 1. Add a model, e.g. `Experiment(name, baseline_start, baseline_end,
    experiment_start, experiment_end, habit_ids)`.
 2. Reuse `compute_stats()` for each window — it already returns completed
    actions, total duration, completion rate and consistency (streaks/active
    days) for any date range.
-3. Add a route `/api/experiments/<id>` that returns the two `totals` dicts and
-   `compare_totals()` (the delta helper used by Analytics/Reports).
+3. Add an API route that returns the two `totals` dicts and the delta helper.
 4. Render both periods side by side with the existing chart helpers.
 
 The report layer already avoids causal language, which the experiment view must
@@ -270,21 +307,69 @@ keep doing: present differences as observations, never as proof that a change
 
 ---
 
-## 9. Troubleshooting
+## 10. Troubleshooting
 
 | Problem | Solution |
 |---|---|
-| `Address already in use` | Another instance is running: stop it, or run `set PORT=5001` (edit `app.run(...)` port). |
+| `Address already in use` (8000/3000) | Stop the other instance, or run on different ports. |
 | Charts do not appear | Hard-refresh the page (`Ctrl+Shift+R`); check the browser console. |
-| Want a clean slate | Settings → *Delete ALL habits and records*, or stop the app and delete `actionlog.db`. |
-| Database locked | Make sure only one instance of `app.py` is running. |
-| Test failures after pulling changes | `pip install -r requirements.txt` then `python -m pytest`. |
+| Every API call fails in the browser | You opened the frontend via `127.0.0.1` — CORS only allows `http://localhost:3000`. |
+| Want a clean slate | Settings → *Delete ALL habits and records*, or `docker compose down -v` and re-import. |
+| Reminder never fires | Reminders use the machine's **local clock** and need the scheduler tick (`ACTIONLOG_SCHEDULER_TICK_SECONDS`, default 30 s). |
+| Browser console errors unrelated to the app | Filter out favicon misses, network aborts, and the dev-server HMR socket (Next.js `next dev` speaks a WebSocket the headless profile rejects — tooling noise, not an application error). |
+| E2E fails on `+ New …` button not found | Use the `localhost` origin and make sure both servers are up. |
 
 ---
 
-## 10. Tech stack
+## 11. Web Push notifications (honest limits)
 
-**Python · Flask · SQLAlchemy · SQLite · HTML5 · CSS3 · Vanilla JS ·
-Jinja2 · Chart.js · Pytest**
+Reminders and calendar-based alerts are delivered by the app while it runs.
+The E2E suite drives **installed Edge via Playwright** to exercise the real UI.
 
-Deliberately simple: no React, no Next.js, no Docker, no cloud.
+**Limitations to be up-front about:**
+
+- **Closed-browser delivery needs a Web Push worker.** Push messages cannot be
+  delivered to a closed browser without a background service-worker that
+  subscribes to a push endpoint and listens for events. ActionLog does **not**
+  yet include such a worker — delivery happens through the running app, not an
+  always-on background process. Adding closed-browser delivery would mean
+  implementing a Web Push subscription worker on top of this stack.
+- **Push depends on device permission.** If permission is denied, alerts are
+  silently dropped rather than raising an error.
+- **Local-clock semantics.** The whole application uses naive local datetimes
+  (matching the legacy app), so reminders fire on the machine's local clock —
+  there is no timezone conversion.
+- **Dedup.** Re-ticking the scheduler never duplicates a notification: each
+  firing is guarded by `UNIQUE(reminder_id, scheduled_for)`.
+
+---
+
+## 12. Migration summary (legacy Flask/SQLite → Next.js 16 + FastAPI/PostgreSQL)
+
+- **PostgreSQL 16** runs via Docker (`actionlog-postgres`, `:5432`).
+- **140 backend tests** pass both on SQLite (default) and against real PostgreSQL.
+- **Alembic** initial revision (`2dc4741c2349`) mirrors the legacy SQLite DDL;
+  `alembic upgrade head` applies cleanly and `alembic check` reports no pending
+  operations.
+- **Parity gates**: `verify_parity.py` compares columns, indexes, FKs
+  (incl. `ON DELETE CASCADE`), the unique constraint and every row against the
+  legacy `actionlog.db` — proven to pass on clean data and to fail (exit 1) on
+  injected corruption.
+- **Importer**: idempotent (`run1 +7/+1/+0`, re-run `+0/+0/+0`).
+- **E2E**: `scripts/e2e_frontend.py` covers tracker CRUD, goal + milestone
+  flow, reminder tick (with dedup), and the calendar view; uses installed Edge.
+
+---
+
+## 13. Final cutover & commit
+
+```bash
+git add backend/.env.example frontend/ \
+      backend/alembic/ backend/scripts/verify_parity.py \
+      backend/tests/conftest.py
+git commit -m "cutover: PostgreSQL backend + Alembic + parity gates + E2E"
+```
+
+---
+
+*Last updated: 2026-11-27*

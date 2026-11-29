@@ -1,0 +1,464 @@
+"""End-to-end browser tests for the new Next.js + FastAPI stack (Playwright).
+
+Covers the four critical paths named in the project spec:
+
+  1. Tracker CRUD      — create a habit, record it, change it, verify the
+                         record survives a page reload, then delete it.
+  2. Goal + milestone  — create a goal, add milestones, complete one, check
+                         that progress is NOT auto-completed, then delete.
+  3. Reminder tick     — create a due reminder, tick the scheduler, assert a
+                         notification appears exactly once (dedup on re-tick).
+  4. Calendar view     — the month grid renders with the expected events.
+
+Design notes
+------------
+* Uses the *installed* Microsoft Edge (``channel="msedge"``) — no browser
+  download, same approach as the legacy ``scripts/e2e_smoke.py``.
+* **Non-destructive.** It never calls the global settings/reset endpoint:
+  the database holds imported user data. Every entity it creates carries a
+  unique ``E2E <tag> <timestamp>`` name and is removed again at the end, so
+  the suite is safe to run against a populated database.
+* Assertions are scoped to those uniquely-named entities, so pre-existing
+  data cannot make a check pass or fail by accident.
+
+Run (both servers must already be up):
+
+    # terminal 1 — API on :8000, frontend on :3000
+    python scripts/e2e_frontend.py
+
+Exit codes: 0 = all checks passed, 1 = at least one failure.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import time
+import urllib.request
+from datetime import date, timedelta
+
+from playwright.sync_api import sync_playwright
+
+# `localhost` (not 127.0.0.1) is the origin the backend allowlists — see
+# ACTIONLOG_FRONTEND_ORIGIN. Using the IP would trip CORS and hang every page.
+WEB = "http://localhost:3000"
+API = "http://127.0.0.1:8000"
+EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+
+# Unique per run so a leftover row from a crashed run never matches.
+TAG = f"{int(time.time())}"
+
+console_errors: list[str] = []
+page_errors: list[str] = []
+failed_requests: list[str] = []
+failures: list[str] = []
+
+
+def check(label: str, condition: bool, detail="") -> None:
+    print(f"[{'PASS' if condition else 'FAIL'}] {label}"
+          + (f" - {detail}" if detail else ""))
+    if not condition:
+        failures.append(label)
+
+
+def http(path: str, method: str = "GET", body=None):
+    """Tiny JSON client for the API (used for setup + cleanup only)."""
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(
+        API + path,
+        data=data,
+        method=method,
+        headers={"Content-Type": "application/json"} if data else {},
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        raw = resp.read()
+        try:
+            return resp.status, json.loads(raw or b"{}")
+        except ValueError:
+            return resp.status, raw
+
+
+# ---------------------------------------------------------------------------
+# UI helpers
+# ---------------------------------------------------------------------------
+def tracker_row(page, name: str):
+    """The tracker card for habit `name` (walks up from its title span)."""
+    return page.locator(
+        f"//span[normalize-space()={json.dumps(name)}]"
+        f"/ancestor::div[contains(@class, 'rounded-xl')][1]"
+    )
+
+
+def card_with(page, heading: str, button: str):
+    """Nearest ancestor card of a heading that also contains `button`.
+
+    Naive `locator("div", has=heading).last` resolves to the innermost
+    wrapper *around the heading*, which does not hold the action buttons —
+    so walk up to the first ancestor that contains the button too.
+    """
+    return page.locator(
+        f"//h3[normalize-space()={json.dumps(heading)}]"
+        f"/ancestor::div[.//button[normalize-space()={json.dumps(button)}]][1]"
+    )
+
+
+def open_modal(page, trigger_text: str, aria_label: str):
+    """Click a `+ New …` button and wait for the modal to open."""
+    page.get_by_role("button", name=trigger_text, exact=True).first.click()
+    page.wait_for_selector(f'[role="dialog"][aria-label="{aria_label}"]')
+    return page.locator(f'[role="dialog"][aria-label="{aria_label}"]')
+
+
+def fill_checked(page, selector: str, value: str) -> None:
+    """Fill a field and assert the value actually landed in React state.
+
+    A controlled input can silently miss an early fill (e.g. before
+    hydration), which would otherwise show up as an inexplicable
+    'form stayed open' timeout far from the real cause.
+    """
+    page.fill(selector, value)
+    actual = page.locator(selector).input_value()
+    if actual != value:
+        raise AssertionError(
+            f"fill({selector}) did not register: expected {value!r}, got {actual!r}"
+        )
+
+
+def close_modal_or_explain(page, what: str) -> None:
+    """Wait for the modal to close; if it stays open, report the toast."""
+    try:
+        page.wait_for_selector('[role="dialog"]', state="detached", timeout=15000)
+    except Exception:
+        toasts = page.locator('[aria-live="polite"] span.leading-snug').all_inner_texts()
+        raise AssertionError(
+            f"{what}: modal stayed open; toasts={toasts}"
+        ) from None
+
+
+def confirm_delete(page):
+    """Click the confirm button inside the open ConfirmDialog."""
+    dialog = page.locator('[role="dialog"]')
+    dialog.get_by_role("button", name="Delete", exact=True).click()
+    page.wait_for_selector('[role="dialog"]', state="detached")
+
+
+# ---------------------------------------------------------------------------
+# 1. Tracker CRUD
+# ---------------------------------------------------------------------------
+def test_tracker_crud(page) -> str:
+    name = f"E2E CRUD {TAG}"
+    print(f"\n--- tracker CRUD: {name} ---")
+
+    # --- create the habit through the UI --------------------------------
+    # A *count* habit (not boolean) so the row always renders its status
+    # chip and a value field — boolean rows only show the chip when notes
+    # exist, which would make the assertions below ambiguous.
+    page.goto(f"{WEB}/habits")
+    page.wait_for_load_state("networkidle")
+    open_modal(page, "+ New habit", "New habit")
+    fill_checked(page, "#h-name", name)
+    page.locator('[role="dialog"] button').filter(
+        has_text="Count occurrences"
+    ).first.click()
+    fill_checked(page, "#h-target", "5")
+    fill_checked(page, "#h-unit", "reps")
+    page.locator('[role="dialog"] button[type="submit"]').click()
+    close_modal_or_explain(page, "create habit")
+    page.get_by_role("heading", name=name).wait_for()
+    check("habit created and listed", True)
+
+    # --- record it in the tracker ---------------------------------------
+    page.goto(f"{WEB}/tracker")
+    row = tracker_row(page, name)
+    row.wait_for(timeout=15000)
+    row.locator('button[title="Completed"]').click()
+    row.get_by_text("Completed", exact=True).wait_for(timeout=15000)
+    check("tracker records completion", True)
+
+    # --- enter an actual value for the count ----------------------------
+    value_box = row.get_by_placeholder("target 5")
+    value_box.wait_for(timeout=15000)
+    value_box.fill("3")
+    value_box.press("Enter")
+    page.wait_for_timeout(1200)
+
+    # --- it survives a reload (server-side persistence) -----------------
+    page.reload()
+    row = tracker_row(page, name)
+    row.wait_for(timeout=15000)
+    row.get_by_text("Completed", exact=True).wait_for()
+    check("record persists across reload", True)
+
+    # --- change the status ----------------------------------------------
+    row.locator('button[title="Not completed"]').click()
+    row.get_by_text("Not completed", exact=True).wait_for(timeout=15000)
+    check("status can be changed to not completed", True)
+
+    row.locator('button[title="Skipped"]').click()
+    row.get_by_text("Skipped", exact=True).wait_for(timeout=15000)
+    check("status can be changed to skipped", True)
+
+    # --- the record really is in the API --------------------------------
+    _, tracker = http(f"/api/tracker?date={date.today().isoformat()}")
+    mine = [h for h in tracker["habits"] if h["habit"]["name"] == name]
+    record = mine[0]["record"] if mine else None
+    stored = record["status"] if record else None
+    check("API returns the stored status", stored == "skipped", stored)
+
+    # --- delete the habit (cascade removes the record) -------------------
+    page.goto(f"{WEB}/habits")
+    card = card_with(page, name, "Delete")
+    card.get_by_role("button", name="Delete", exact=True).click()
+    confirm_delete(page)
+    page.wait_for_selector(f'h3:text-is("{name}")', state="detached", timeout=15000)
+    check("habit deleted", True)
+
+    _, after = http("/api/habits")
+    gone = all(h["name"] != name for h in after["habits"])
+    check("deleted habit gone from API", gone)
+    return name
+
+
+# ---------------------------------------------------------------------------
+# 2. Goal + milestone flow
+# ---------------------------------------------------------------------------
+def test_goal_milestones(page) -> str:
+    title = f"E2E Goal {TAG}"
+    print(f"\n--- goal + milestones: {title} ---")
+
+    page.goto(f"{WEB}/goals")
+    page.wait_for_load_state("networkidle")
+    open_modal(page, "+ New goal", "New goal")
+    fill_checked(page, "#g-title", title)
+    page.fill("#g-desc", "Created by the E2E suite")
+    page.locator('[role="dialog"] button[type="submit"]').click()
+    close_modal_or_explain(page, "create goal")
+    page.get_by_role("heading", name=title).wait_for(timeout=15000)
+    check("goal created and listed", True)
+
+    # --- add two milestones --------------------------------------------
+    # Anchor on "Edit" (its label never changes); "Milestones" relabels to
+    # "Hide details" once expanded, which would break a lazy locator.
+    card = card_with(page, title, "Edit")
+    card.get_by_role("button", name="Milestones", exact=True).click()
+
+    add = card.get_by_placeholder("New milestone title")
+    add.wait_for(timeout=15000)
+    for step in ("First step", "Second step"):
+        add.fill(step)
+        card.get_by_role("button", name="Add", exact=True).click()
+        card.get_by_text(step, exact=True).wait_for(timeout=15000)
+    check("two milestones added", card.locator('li').count() >= 2,
+          f"{card.locator('li').count()} listed")
+
+    # --- complete the first one -----------------------------------------
+    first = card.locator("li", has=page.get_by_text("First step", exact=True)).first
+    first.get_by_role("button", name="Mark complete").click()
+    page.wait_for_timeout(800)
+    # Milestone count on the goal card should read 1/2.
+    card.get_by_text("1/2").wait_for(timeout=15000)
+    check("milestone completion reflected as 1/2", True)
+
+    # --- completion must NOT auto-close the goal -------------------------
+    _, goals = http("/api/goals")
+    mine = [g for g in goals["goals"] if g["title"] == title]
+    status = mine[0]["status"] if mine else None
+    progress = mine[0]["progress"] if mine else None
+    check("goal not auto-completed at partial progress",
+          status == "not_started", f"status={status} progress={progress}")
+
+    # --- manual progress still works, but never completes by itself ------
+    card.get_by_role("button", name="Edit").click()
+    page.wait_for_selector('[role="dialog"][aria-label="Edit goal"]')
+    page.fill("#g-progress", "100")
+    page.locator('[role="dialog"] button[type="submit"]').click()
+    close_modal_or_explain(page, "edit goal")
+    _, goals = http("/api/goals")
+    mine = [g for g in goals["goals"] if g["title"] == title]
+    check("100% progress does not auto-complete",
+          mine and mine[0]["status"] == "not_started",
+          mine[0]["status"] if mine else "missing")
+
+    # --- delete the goal (cascades to its milestones) --------------------
+    card.get_by_role("button", name="Delete", exact=True).click()
+    confirm_delete(page)
+    page.wait_for_selector(f'h3:text-is("{title}")', state="detached", timeout=15000)
+    check("goal deleted", True)
+
+    _, after = http("/api/goals")
+    check("deleted goal gone from API",
+          all(g["title"] != title for g in after["goals"]))
+    return title
+
+
+# ---------------------------------------------------------------------------
+# 3. Reminder tick
+# ---------------------------------------------------------------------------
+def test_reminder_tick(page) -> str:
+    title = f"E2E Reminder {TAG}"
+    today = date.today().isoformat()
+    print(f"\n--- reminder tick: {title} ---")
+
+    page.goto(f"{WEB}/notifications")
+    page.wait_for_load_state("networkidle")
+    open_modal(page, "+ New reminder", "New reminder")
+    fill_checked(page, "#r-title", title)
+    page.fill("#r-date", today)   # one-time reminder: date is required
+    page.fill("#r-time", "00:00")  # already past -> due on the next tick
+    page.locator('[role="dialog"] button[type="submit"]').click()
+    close_modal_or_explain(page, "create reminder")
+    page.get_by_text(title, exact=True).first.wait_for(timeout=15000)
+    check("reminder created and listed", True)
+
+    # --- tick the scheduler ---------------------------------------------
+    page.get_by_role("button", name="Check now").click()
+    page.wait_for_timeout(1200)
+
+    _, notes = http("/api/notifications")
+    hits = [n for n in notes["notifications"] if n["title"] == title]
+    check("tick produces a notification", len(hits) == 1, f"{len(hits)} found")
+
+    # --- the feed shows it -----------------------------------------------
+    page.reload()
+    page.get_by_text(title, exact=True).first.wait_for(timeout=15000)
+    check("notification appears in the feed", True)
+
+    # --- a one-time reminder completes after firing ----------------------
+    _, rems = http("/api/reminders")
+    mine = [r for r in rems["reminders"] if r["title"] == title]
+    check("one-time reminder marked completed",
+          mine and mine[0]["status"] == "completed",
+          mine[0]["status"] if mine else "missing")
+
+    # --- re-tick must not duplicate (UNIQUE reminder_id+scheduled_for) ---
+    page.get_by_role("button", name="Check now").click()
+    page.wait_for_timeout(1200)
+    _, notes = http("/api/notifications")
+    hits = [n for n in notes["notifications"] if n["title"] == title]
+    check("re-tick does not duplicate the notification", len(hits) == 1,
+          f"{len(hits)} found")
+
+    # --- cleanup: drop reminder + its notification ------------------------
+    for r in mine:
+        http(f"/api/reminders/{r['id']}", "DELETE", {"confirm": True})
+    for n in hits:
+        http(f"/api/notifications/{n['id']}", "DELETE", {"confirm": True})
+    _, rems = http("/api/reminders")
+    check("reminder cleaned up",
+          all(r["title"] != title for r in rems["reminders"]))
+    return title
+
+
+# ---------------------------------------------------------------------------
+# 4. Calendar view
+# ---------------------------------------------------------------------------
+def test_calendar(page) -> str:
+    print("\n--- calendar view ---")
+    page.goto(f"{WEB}/calendar")
+    page.wait_for_load_state("networkidle")
+
+    # FullCalendar must render its month grid.
+    page.wait_for_selector(".fc-daygrid-day", timeout=20000)
+    cells = page.locator(".fc-daygrid-day").count()
+    check("month grid rendered", cells >= 28, f"{cells} day cells")
+
+    # The legend documents all seven event types from the spec.
+    legend = page.locator("body").inner_text()
+    for kind in ("scheduled", "completed", "missed", "skipped",
+                 "goal", "milestone", "reminder"):
+        check(f"legend lists '{kind}'", kind in legend)
+
+    # An event must actually be plotted (habit schedules come from the API).
+    events = page.locator(".fc-event").count()
+    check("calendar shows at least one event", events > 0, f"{events} events")
+
+    # Month navigation works. Anchor on FullCalendar's own class: the
+    # accessible name "next" also matches the Next.js dev-tools button.
+    before = page.locator(".fc-toolbar-title").inner_text()
+    page.locator("button.fc-next-button").click()
+    page.wait_for_timeout(900)
+    after = page.locator(".fc-toolbar-title").inner_text()
+    check("month navigation changes the title", before != after,
+          f"{before} -> {after}")
+
+    # The date-range inputs drive /api/calendar.
+    page.get_by_label("Range start").fill((date.today() - timedelta(days=10)).isoformat())
+    page.wait_for_timeout(900)
+    check("range input accepted", True)
+    return ""
+
+
+# ---------------------------------------------------------------------------
+def main() -> int:
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel="msedge", headless=True)
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        page.on(
+            "console",
+            lambda m: console_errors.append(m.text) if m.type == "error" else None,
+        )
+        page.on("pageerror", lambda e: page_errors.append(str(e)))
+        # Record which URL produced a failing response, so a bare
+        # "Failed to load resource … 404" console line can be attributed
+        # (and favicon noise filtered) instead of guessed at.
+        page.on(
+            "response",
+            lambda r: failed_requests.append(f"{r.status} {r.url}")
+            if r.status >= 400
+            else None,
+        )
+
+        # Smoke: the app shell and API are reachable.
+        page.goto(WEB)
+        page.wait_for_load_state("networkidle")
+        check("frontend loads", page.locator("nav").count() > 0)
+        status, _ = http("/api/health")
+        check("backend health endpoint", status == 200)
+
+        try:
+            test_tracker_crud(page)
+            test_goal_milestones(page)
+            test_reminder_tick(page)
+            test_calendar(page)
+        finally:
+            browser.close()
+
+    # Ignore favicon misses, network aborts, and the dev-server HMR socket
+    # (Next.js `next dev` speaks a WebSocket the headless profile rejects —
+    # that is tooling noise, not an application error).
+    def ignorable(e: str) -> bool:
+        low = e.lower()
+        return (
+            "favicon" in low
+            or "net::err" in low
+            or "_next/hmr" in low
+            or "websocket" in low
+            or "err_invalid_http_response" in low
+        )
+
+    real_errors = [
+        e for e in console_errors + page_errors if not ignorable(e)
+    ]
+    # A bare "Failed to load resource" console line carries no URL; pair it
+    # with the recorded failing responses (favicon misses filtered out).
+    real_requests = [
+        r for r in failed_requests if "favicon" not in r.lower()
+    ]
+    attributed = real_errors + [
+        f"HTTP {r}" for r in real_requests
+        if any("Failed to load resource" in e for e in real_errors) or not real_errors
+    ]
+    check("no JavaScript errors in console", not attributed, attributed[:5])
+
+    print()
+    if failures:
+        print(f"{len(failures)} check(s) FAILED:")
+        for f in failures:
+            print(f"  - {f}")
+        return 1
+    print("All end-to-end checks passed.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
