@@ -218,7 +218,7 @@ export default function AnalyticsPage() {
           ) : (
             <div className="h-56">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={a.weekly.map((w) => ({ name: w.label, rate: w.totals.completion_rate, completed: w.totals.completed, scheduled: w.totals.scheduled }))} margin={{ top: 4, right: 4, left: -18, bottom: 0 }}>
+                <BarChart data={a.weekly.map((w) => ({ name: w.label, rate: w.rate, completed: w.completed, scheduled: w.scheduled }))} margin={{ top: 4, right: 4, left: -18, bottom: 0 }}>
                   <CartesianGrid stroke="var(--line)" vertical={false} />
                   <XAxis dataKey="name" tick={{ fontSize: 9, fill: "var(--faint)" }} tickLine={false} axisLine={{ stroke: "var(--line)" }} />
                   <YAxis domain={[0, 100]} tick={{ fontSize: 10, fill: "var(--faint)" }} tickLine={false} axisLine={false} width={40} tickFormatter={(v) => `${v}%`} />
@@ -229,7 +229,7 @@ export default function AnalyticsPage() {
                   />
                   <Bar dataKey="rate" radius={[3, 3, 0, 0]} maxBarSize={28}>
                     {a.weekly.map((w, i) => (
-                      <Cell key={i} fill={(w.totals.completion_rate ?? 0) >= 70 ? "var(--success)" : (w.totals.completion_rate ?? 0) >= 40 ? "var(--warning)" : "var(--danger)"} />
+                      <Cell key={i} fill={(w.rate ?? 0) >= 70 ? "var(--success)" : (w.rate ?? 0) >= 40 ? "var(--warning)" : "var(--danger)"} />
                     ))}
                   </Bar>
                 </BarChart>

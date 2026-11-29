@@ -344,7 +344,18 @@ export interface StatsPayload {
 
 export interface CompactPeriodStats {
   label: string;
-  totals: Totals;
+  start: string;
+  end: string;
+  scheduled: number;
+  completed: number;
+  not_completed: number;
+  skipped: number;
+  not_recorded: number;
+  recorded: number;
+  rate: number | null;
+  coverage: number | null;
+  duration_minutes: number;
+  week_start?: string;
   [key: string]: unknown;
 }
 
