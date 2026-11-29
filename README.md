@@ -70,6 +70,17 @@ Unscheduled days are never counted. **Not recording is not the same as failing.*
 
 ## 4. Installation & running
 
+### 4.0 Quick start (Windows)
+
+Double-click **`start.bat`** in the project root (or run `npm run dev`).
+It starts PostgreSQL, the API and the web app, then opens
+**http://localhost:3000** in your browser.
+
+> **Not the old app.** The legacy Flask app (`python app.py`) still runs on
+> port **5000** and is kept only for data comparison. The real app is the
+> Next.js one on port **3000** — always use `start.bat`, or the two windows
+> it opens ("ActionLog API" / "ActionLog web").
+
 ### 4.1 Database
 
 ```bash

@@ -2,11 +2,13 @@
   "name": "actionlog",
   "version": "1.0.0",
   "private": true,
-  "description": "ActionLog - local-first personal behaviour analytics & habit tracker (Flask + SQLite)",
+  "description": "ActionLog - local-first personal behaviour analytics & habit tracker (Next.js + FastAPI + PostgreSQL)",
   "scripts": {
-    "dev": "python app.py",
+    "dev": "start.bat",
+    "dev:legacy": "python app.py",
     "test": "python -m pytest",
     "e2e": "python scripts/e2e_smoke.py",
-    "e2e:nav": "python scripts/e2e_nav_anim.py"
+    "e2e:nav": "python scripts/e2e_nav_anim.py",
+    "e2e:web": ".venv\\Scripts\\python.exe scripts/e2e_frontend.py"
   }
 }
