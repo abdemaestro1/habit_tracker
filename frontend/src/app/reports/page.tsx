@@ -12,6 +12,7 @@ import {
   YAxis,
 } from "recharts";
 import {
+  CHART_TOOLTIP,
   Card,
   ErrorBox,
   PageHeader,
@@ -154,13 +155,7 @@ export default function ReportsPage() {
                   <YAxis type="category" dataKey="name" tick={{ fontSize: 10, fill: "var(--faint)" }} tickLine={false} axisLine={false} width={110} />
                   <Tooltip
                     cursor={{ fill: "var(--surface-2)" }}
-                    contentStyle={{
-                      background: "var(--surface)",
-                      border: "1px solid var(--line-strong)",
-                      borderRadius: 8,
-                      fontSize: 12,
-                      color: "var(--foreground)",
-                    }}
+                    contentStyle={CHART_TOOLTIP}
                   />
                   <Bar dataKey="completed" stackId="a" fill="var(--success)" name="Completed" />
                   <Bar dataKey="not_completed" stackId="a" fill="var(--danger)" name="Missed" />

@@ -412,7 +412,7 @@ function MilestoneList({ goal }: { goal: Goal }) {
                 style={{
                   borderColor: m.is_completed ? "var(--success)" : "var(--line-strong)",
                   background: m.is_completed ? "var(--success)" : "transparent",
-                  color: m.is_completed ? "#fff" : "transparent",
+                  color: m.is_completed ? "var(--on-accent)" : "transparent",
                 }}
               >
                 ✓

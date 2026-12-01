@@ -17,8 +17,8 @@ const EVENT_COLORS: Record<string, string> = {
   completed: "var(--success)",
   missed: "var(--danger)",
   skipped: "var(--warning)",
-  goal: "#8b5cf6",
-  milestone: "#06b6d4",
+  goal: "var(--accent)",
+  milestone: "var(--info)",
   reminder: "var(--info)",
 };
 
@@ -34,7 +34,8 @@ function toFullCalendarEvents(events: CalendarEvent[]): EventInput[] {
       allDay: !e.time,
       backgroundColor: color,
       borderColor: color,
-      textColor: "#fff",
+      // Ink chosen per theme so event labels stay ≥ 4.5:1 on every fill.
+      textColor: "var(--on-accent)",
       extendedProps: { type: e.type, color: e.color },
     };
   });

@@ -16,10 +16,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        {/* Apply the stored theme before first paint to avoid a flash. */}
+        {/* Apply the stored theme before first paint to avoid a flash.
+            Midnight is the default; a stored "light" choice is respected. */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `try{var t=localStorage.getItem("actionlog-theme");var d=t?t==="dark":matchMedia("(prefers-color-scheme: dark)").matches;if(d)document.documentElement.classList.add("dark")}catch(e){}`,
+            __html: `try{var t=localStorage.getItem("actionlog-theme");if(!t||t==="dark")document.documentElement.classList.add("dark")}catch(e){}`,
           }}
         />
       </head>

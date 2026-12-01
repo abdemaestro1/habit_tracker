@@ -151,8 +151,8 @@ export default function InsightsPage() {
                     <span aria-hidden>{meta.icon}</span>
                     <span className="text-xs font-bold">{meta.label}</span>
                     <span
-                      className="ml-auto flex size-5 items-center justify-center rounded-full text-[0.65rem] font-bold text-white"
-                      style={{ background: meta.color }}
+                      className="ml-auto flex size-5 items-center justify-center rounded-full text-[0.65rem] font-bold"
+                      style={{ background: meta.color, color: "var(--on-accent)" }}
                     >
                       {list.length}
                     </span>

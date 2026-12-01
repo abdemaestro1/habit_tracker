@@ -80,24 +80,15 @@ export default function Sidebar() {
           <Link
             key={item.href}
             href={item.href}
-            className="group relative flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors"
-            style={{
-              background: active ? "var(--brand-soft)" : "transparent",
-              color: active ? "var(--brand)" : "var(--muted)",
-            }}
-            onMouseEnter={(e) => {
-              if (!active) e.currentTarget.style.background = "var(--surface-2)";
-            }}
-            onMouseLeave={(e) => {
-              if (!active) e.currentTarget.style.background = "transparent";
-            }}
+            aria-current={active ? "page" : undefined}
+            className={`nav-link ${active ? "active" : ""}`}
           >
             {item.icon}
             <span>{item.label}</span>
             {item.href === "/notifications" && unread > 0 && (
               <span
-                className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[0.68rem] font-bold text-white"
-                style={{ background: "var(--danger)" }}
+                className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[0.68rem] font-bold"
+                style={{ background: "var(--danger)", color: "var(--on-accent)" }}
               >
                 {unread > 99 ? "99+" : unread}
               </span>
@@ -114,7 +105,7 @@ export default function Sidebar() {
       <header
         className="sticky top-0 z-40 flex items-center gap-3 border-b px-4 py-3 lg:hidden"
         style={{
-          background: "var(--surface)",
+          background: "var(--sidebar)",
           borderColor: "var(--line)",
         }}
       >
@@ -125,6 +116,7 @@ export default function Sidebar() {
         >
           ☰
         </button>
+        <span className="brand-mark size-6 rounded-md text-[0.7rem] font-black">A</span>
         <span className="text-sm font-bold tracking-tight">ActionLog</span>
         <span className="ml-auto">
           <ThemeToggle />
@@ -135,15 +127,18 @@ export default function Sidebar() {
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div
-            className="absolute inset-0 bg-black/40"
+            className="absolute inset-0 bg-black/50 backdrop-blur-[2px]"
             onClick={() => setMobileOpen(false)}
           />
           <div
-            className="absolute inset-y-0 left-0 w-64 border-r shadow-xl"
-            style={{ background: "var(--surface)", borderColor: "var(--line)" }}
+            className="absolute inset-y-0 left-0 w-64 border-r shadow-2xl"
+            style={{ background: "var(--sidebar)", borderColor: "var(--line)" }}
           >
             <div className="flex items-center justify-between px-4 py-3.5 border-b" style={{ borderColor: "var(--line)" }}>
-              <span className="text-sm font-bold">ActionLog</span>
+              <span className="flex items-center gap-2">
+                <span className="brand-mark size-6 rounded-md text-[0.7rem] font-black">A</span>
+                <span className="text-sm font-bold">ActionLog</span>
+              </span>
               <button onClick={() => setMobileOpen(false)} aria-label="Close navigation" className="btn btn-ghost btn-sm !px-2.5">
                 ✕
               </button>
@@ -156,15 +151,10 @@ export default function Sidebar() {
       {/* Desktop sidebar */}
       <aside
         className="sticky top-0 hidden h-screen w-56 shrink-0 flex-col border-r lg:flex"
-        style={{ background: "var(--surface)", borderColor: "var(--line)" }}
+        style={{ background: "var(--sidebar)", borderColor: "var(--line)" }}
       >
-        <div className="flex items-center gap-2 px-5 py-4 border-b" style={{ borderColor: "var(--line)" }}>
-          <span
-            className="flex size-7 items-center justify-center rounded-lg text-xs font-black text-white"
-            style={{ background: "var(--brand)" }}
-          >
-            A
-          </span>
+        <div className="flex items-center gap-2.5 px-5 py-4 border-b" style={{ borderColor: "var(--line)" }}>
+          <span className="brand-mark size-7 rounded-lg text-xs font-black">A</span>
           <div className="leading-tight">
             <div className="text-sm font-bold tracking-tight">ActionLog</div>
             <div className="text-[0.68rem]" style={{ color: "var(--faint)" }}>

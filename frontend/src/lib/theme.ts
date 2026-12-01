@@ -17,21 +17,16 @@ export type Theme = "light" | "dark";
 const STORAGE_KEY = "actionlog-theme";
 const listeners = new Set<() => void>();
 
-function systemTheme(): Theme {
-  return typeof window !== "undefined" &&
-    window.matchMedia("(prefers-color-scheme: dark)").matches
-    ? "dark"
-    : "light";
-}
-
+// The signature palette is "Midnight + Mint", so an unconfigured client opens
+// in dark; the stored choice (or an explicit toggle) always wins.
 export function getTheme(): Theme {
   try {
     const stored = window.localStorage.getItem(STORAGE_KEY);
     if (stored === "dark" || stored === "light") return stored;
   } catch {
-    // Storage unavailable (private mode) — fall back to the OS preference.
+    // Storage unavailable (private mode) — fall back to the default theme.
   }
-  return systemTheme();
+  return "dark";
 }
 
 function subscribe(onChange: () => void): () => void {
@@ -51,9 +46,9 @@ function setTheme(theme: Theme): void {
   listeners.forEach((notify) => notify());
 }
 
-/** [current theme, toggle function]. SSR-safe (renders "light"). */
+/** [current theme, toggle function]. SSR-safe (renders "dark"). */
 export function useTheme(): [Theme, () => void] {
-  const theme = useSyncExternalStore(subscribe, getTheme, () => "light" as Theme);
+  const theme = useSyncExternalStore(subscribe, getTheme, () => "dark" as Theme);
   const toggle = useCallback(() => {
     setTheme(getTheme() === "dark" ? "light" : "dark");
   }, []);

@@ -48,7 +48,7 @@ export function Card({
 export function SectionTitle({ children, right }: { children: ReactNode; right?: ReactNode }) {
   return (
     <div className="mb-3 flex items-center justify-between gap-2">
-      <h2 className="text-sm font-bold uppercase tracking-wide" style={{ color: "var(--muted)" }}>
+      <h2 className="text-[0.72rem] font-bold uppercase tracking-[0.07em]" style={{ color: "var(--muted)" }}>
         {children}
       </h2>
       {right}
@@ -60,7 +60,8 @@ export function Spinner({ label }: { label?: string }) {
   return (
     <div className="flex items-center gap-2.5 py-8 text-sm" style={{ color: "var(--muted)" }}>
       <span
-        className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent"
+        className="size-4 animate-spin rounded-full border-2 border-solid"
+        style={{ borderColor: "var(--line-strong)", borderTopColor: "var(--brand)" }}
         aria-hidden
       />
       {label ?? "Loading…"}
@@ -111,7 +112,7 @@ export function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => v
     >
       <span className="font-medium">{errorMessage(error)}</span>
       {onRetry && (
-        <button onClick={onRetry} className="btn btn-sm" style={{ background: "var(--danger)", color: "#fff" }}>
+        <button onClick={onRetry} className="btn btn-sm" style={{ background: "var(--danger)", color: "var(--on-accent)" }}>
           Retry
         </button>
       )}
@@ -124,7 +125,7 @@ export const STATUS_STYLE: Record<string, { bg: string; fg: string; label: strin
   completed: { bg: "var(--success-soft)", fg: "var(--success)", label: "Completed" },
   not_completed: { bg: "var(--danger-soft)", fg: "var(--danger)", label: "Not completed" },
   skipped: { bg: "var(--warning-soft)", fg: "var(--warning)", label: "Skipped" },
-  not_recorded: { bg: "var(--surface-3)", fg: "var(--faint)", label: "Not recorded" },
+  not_recorded: { bg: "var(--surface-3)", fg: "var(--muted)", label: "Not recorded" },
 };
 
 export function StatusChip({ status, label }: { status: string; label?: string }) {
@@ -146,7 +147,8 @@ export function ProgressBar({
   height?: number;
 }) {
   const colors: Record<string, string> = {
-    brand: "var(--brand)",
+    // Primary progress indicator: a subtle mint gradient.
+    brand: "linear-gradient(90deg, var(--brand-strong), var(--brand))",
     success: "var(--success)",
     warning: "var(--warning)",
     danger: "var(--danger)",
@@ -168,6 +170,19 @@ export function ProgressBar({
     </div>
   );
 }
+
+/**
+ * Shared recharts tooltip shell — every chart in the app floats the same
+ * elevated panel so tooltips feel identical across Dashboard / Analytics /
+ * Reports.
+ */
+export const CHART_TOOLTIP = {
+  background: "var(--surface)",
+  border: "1px solid var(--line-strong)",
+  borderRadius: 10,
+  fontSize: 12,
+  color: "var(--foreground)",
+} as const;
 
 /** Modal dialog — closes on Escape / backdrop click. */
 export function Modal({
@@ -200,7 +215,7 @@ export function Modal({
 
   return (
     <div className="fixed inset-0 z-[90] flex items-end justify-center p-0 sm:items-center sm:p-4">
-      <div className="absolute inset-0 bg-black/45" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px]" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"

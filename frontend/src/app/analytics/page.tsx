@@ -2,19 +2,19 @@
 
 import { useState } from "react";
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
   Cell,
-
-  Line,
-  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
 import {
+  CHART_TOOLTIP,
   Card,
   EmptyState,
   ErrorBox,
@@ -29,14 +29,6 @@ import {
 import { useStats } from "@/lib/queries";
 import { PERIOD_PRESETS } from "@/lib/types";
 import type { AnalyticsPayload } from "@/lib/types";
-
-const TOOLTIP_STYLE = {
-  background: "var(--surface)",
-  border: "1px solid var(--line-strong)",
-  borderRadius: 8,
-  fontSize: 12,
-  color: "var(--foreground)",
-} as const;
 
 function Delta({ value, invert = false }: { value: number | null | undefined; invert?: boolean }) {
   if (value === null || value === undefined || value === 0) {
@@ -122,28 +114,37 @@ export default function AnalyticsPage() {
         ) : (
           <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={trend} margin={{ top: 4, right: 8, left: -18, bottom: 0 }}>
-                <CartesianGrid stroke="var(--line)" vertical={false} />
-                <XAxis dataKey="label" tick={{ fontSize: 10, fill: "var(--faint)" }} tickLine={false} axisLine={{ stroke: "var(--line)" }} interval={Math.max(0, Math.floor(trend.length / 8))} />
-                <YAxis domain={[0, 100]} tick={{ fontSize: 10, fill: "var(--faint)" }} tickLine={false} axisLine={false} width={40} tickFormatter={(v) => `${v}%`} />
+              <AreaChart data={trend} margin={{ top: 4, right: 8, left: -18, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="trendFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="var(--brand)" stopOpacity={0.32} />
+                    <stop offset="100%" stopColor="var(--brand)" stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid stroke="var(--chart-grid)" vertical={false} />
+                <XAxis dataKey="label" tick={{ fontSize: 10, fill: "var(--chart-axis)" }} tickLine={false} axisLine={{ stroke: "var(--line)" }} interval={Math.max(0, Math.floor(trend.length / 8))} />
+                <YAxis domain={[0, 100]} tick={{ fontSize: 10, fill: "var(--chart-axis)" }} tickLine={false} axisLine={false} width={40} tickFormatter={(v) => `${v}%`} />
                 <Tooltip
-                  contentStyle={TOOLTIP_STYLE}
+                  cursor={{ stroke: "var(--line-strong)" }}
+                  contentStyle={CHART_TOOLTIP}
                   formatter={(value, _n, p) => [
                     `${Number(value ?? 0)}% (${p.payload.completed}/${p.payload.scheduled})`,
                     "Completion",
                   ]}
                   labelFormatter={(_l, p) => p?.[0]?.payload?.date ?? ""}
                 />
-                <Line
+                <Area
                   type="monotone"
                   dataKey="rate"
                   stroke="var(--brand)"
-                  strokeWidth={2}
+                  strokeWidth={2.5}
+                  fill="url(#trendFill)"
                   dot={false}
+                  activeDot={{ r: 4, strokeWidth: 2, stroke: "var(--surface)" }}
                   connectNulls
                   name="Completion"
                 />
-              </LineChart>
+              </AreaChart>
             </ResponsiveContainer>
           </div>
         )}
@@ -157,7 +158,7 @@ export default function AnalyticsPage() {
             <EmptyState icon="📊" title="No active habits" hint="Create a habit to see its statistics." />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-xs">
+              <table className="data-table w-full text-xs">
                 <thead>
                   <tr style={{ color: "var(--muted)" }}>
                     <th className="pb-2 text-left font-semibold">Habit</th>
@@ -224,7 +225,7 @@ export default function AnalyticsPage() {
                   <YAxis domain={[0, 100]} tick={{ fontSize: 10, fill: "var(--faint)" }} tickLine={false} axisLine={false} width={40} tickFormatter={(v) => `${v}%`} />
                   <Tooltip
                     cursor={{ fill: "var(--surface-2)" }}
-                    contentStyle={TOOLTIP_STYLE}
+                    contentStyle={CHART_TOOLTIP}
                     formatter={(value, _n, p) => [`${Number(value ?? 0)}% (${p.payload.completed}/${p.payload.scheduled})`, "Completion"]}
                   />
                   <Bar dataKey="rate" radius={[3, 3, 0, 0]} maxBarSize={28}>
@@ -308,10 +309,10 @@ export default function AnalyticsPage() {
                 <span className="w-40 shrink-0 truncate font-medium">{inv.name}</span>
                 <div className="h-2 flex-1 overflow-hidden rounded-full" style={{ background: "var(--surface-3)" }}>
                   <div
-                    className="h-full rounded-full"
+                    className="h-full rounded-full transition-[width] duration-500"
                     style={{
                       width: `${(inv.minutes / a.time_investment[0].minutes) * 100}%`,
-                      background: "var(--info)",
+                      background: "linear-gradient(90deg, var(--brand-strong), var(--brand))",
                     }}
                   />
                 </div>

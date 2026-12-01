@@ -214,7 +214,7 @@ function TrackerRow({
                 className="flex size-5 shrink-0 items-center justify-center rounded text-[0.62rem] font-bold"
                 style={{
                   background: color,
-                  color: h.status === "not_recorded" ? "var(--faint)" : "#fff",
+                  color: h.status === "not_recorded" ? "var(--muted)" : "var(--on-accent)",
                 }}
               >
                 {char}
@@ -317,7 +317,7 @@ export default function TrackerPage() {
             className="h-full rounded-full transition-[width] duration-500"
             style={{
               width: `${scheduledCount === 0 ? 0 : (doneCount / scheduledCount) * 100}%`,
-              background: "var(--success)",
+              background: "linear-gradient(90deg, var(--brand-strong), var(--brand))",
             }}
           />
         </div>

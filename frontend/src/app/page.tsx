@@ -12,6 +12,7 @@ import {
   YAxis,
 } from "recharts";
 import {
+  CHART_TOOLTIP,
   Card,
   EmptyState,
   ErrorBox,
@@ -89,12 +90,22 @@ function Heatmap({ days }: { days: { date: string; rate: number | null }[] }) {
   }
 
   const colorFor = (rate: number | null) => {
-    if (rate === null) return "var(--surface-3)";
-    if (rate >= 90) return "var(--success)";
-    if (rate >= 60) return "color-mix(in srgb, var(--success) 60%, var(--surface-3))";
-    if (rate > 0) return "color-mix(in srgb, var(--success) 30%, var(--surface-3))";
-    return "var(--danger-soft)";
+    if (rate === null) return "var(--heat-0)"; // no scheduled data
+    if (rate === 0) return "var(--heat-miss)"; // scheduled, nothing completed
+    if (rate >= 90) return "var(--heat-4)";
+    if (rate >= 70) return "var(--heat-3)";
+    if (rate >= 40) return "var(--heat-2)";
+    return "var(--heat-1)";
   };
+
+  const LEGEND: { c: string; t: string }[] = [
+    { c: "var(--heat-0)", t: "No data" },
+    { c: "var(--heat-miss)", t: "0% completed" },
+    { c: "var(--heat-1)", t: "1–39%" },
+    { c: "var(--heat-2)", t: "40–69%" },
+    { c: "var(--heat-3)", t: "70–89%" },
+    { c: "var(--heat-4)", t: "90–100%" },
+  ];
 
   return (
     <div className="overflow-x-auto pb-1">
@@ -123,14 +134,18 @@ function Heatmap({ days }: { days: { date: string; rate: number | null }[] }) {
           </div>
         ))}
       </div>
-      <div className="mt-2 flex items-center gap-1.5 text-[0.65rem]" style={{ color: "var(--faint)" }}>
-        <span>Less</span>
-        {["var(--surface-3)", "color-mix(in srgb, var(--success) 30%, var(--surface-3))", "color-mix(in srgb, var(--success) 60%, var(--surface-3))", "var(--success)"].map(
-          (c) => (
-            <span key={c} className="size-[10px] rounded-[2px]" style={{ background: c, outline: "1px solid var(--line)", outlineOffset: "-1px" }} />
-          ),
-        )}
-        <span>More</span>
+      <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[0.65rem]" style={{ color: "var(--faint)" }}>
+        <span className="font-semibold uppercase tracking-wide">Less</span>
+        {LEGEND.map((l) => (
+          <span key={l.t} className="flex items-center gap-1.5" title={l.t}>
+            <span
+              className="size-[10px] rounded-[2px]"
+              style={{ background: l.c, outline: "1px solid var(--line)", outlineOffset: "-1px" }}
+            />
+            {l.t}
+          </span>
+        ))}
+        <span className="font-semibold uppercase tracking-wide">More</span>
       </div>
     </div>
   );
@@ -292,13 +307,7 @@ export default function DashboardPage() {
                   />
                   <Tooltip
                     cursor={{ fill: "var(--surface-2)" }}
-                    contentStyle={{
-                      background: "var(--surface)",
-                      border: "1px solid var(--line-strong)",
-                      borderRadius: 8,
-                      fontSize: 12,
-                      color: "var(--foreground)",
-                    }}
+                    contentStyle={CHART_TOOLTIP}
                     formatter={(value, _name, p) => [
                       `${Number(value ?? 0)}% (${p.payload.completed}/${p.payload.scheduled})`,
                       "Completion",
