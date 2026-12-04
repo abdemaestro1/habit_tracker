@@ -1,5 +1,6 @@
 """Habit model (faithful port of the legacy Flask application)."""
 
+import json
 from datetime import date, datetime
 
 from sqlalchemy import (
@@ -30,6 +31,20 @@ SCHEDULE_TYPES = ("daily", "weekly")
 
 WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
+# Priority (mirrors goals/milestones so the whole app uses one scale).
+PRIORITY_TYPES = ("low", "medium", "high", "urgent")
+PRIORITY_LABELS = {
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+    "urgent": "Urgent",
+}
+
+# Habit partitions: one habit split into parts (e.g. Prayer → Fajr, Dohr,
+# Asr, Maghrib, Isha). Stored as a JSON array of names in a text column.
+MAX_PARTS = 30
+MAX_PART_LENGTH = 40
+
 
 class Habit(Base):
     """A tracked behaviour."""
@@ -43,6 +58,10 @@ class Habit(Base):
         CheckConstraint(
             "schedule_type in ('daily','weekly')",
             name="ck_habit_schedule_type",
+        ),
+        CheckConstraint(
+            "priority in ('low','medium','high','urgent')",
+            name="ck_habit_priority",
         ),
     )
 
@@ -58,6 +77,11 @@ class Habit(Base):
     # daily = every day, weekly = only the selected weekdays (Monday = 0).
     schedule_type = Column(String(20), nullable=False, default="daily")
     weekdays = Column(String(64), nullable=False, default="0,1,2,3,4,5,6")
+
+    # How important the habit is (low / medium / high / urgent).
+    priority = Column(String(10), nullable=False, default="medium")
+    # Optional partitions, stored as a JSON array of names ('' or '[]' = none).
+    parts = Column(Text, nullable=False, default="")
 
     created_at = Column(DateTime, nullable=False, default=datetime.now)
     is_archived = Column(Boolean, nullable=False, default=False)
@@ -99,6 +123,38 @@ class Habit(Base):
     @property
     def weekday_set(self) -> set[int]:
         return set(self.weekday_list)
+
+    @property
+    def part_list(self) -> list[str]:
+        """Partition names in order (empty list when the habit has none)."""
+        raw = (self.parts or "").strip()
+        if not raw:
+            return []
+        try:
+            data = json.loads(raw)
+        except (TypeError, ValueError):  # corrupt payload → no parts
+            return []
+        if not isinstance(data, list):
+            return []
+        out = []
+        for item in data:
+            name = str(item).strip()
+            if name and name not in out:
+                out.append(name)
+        return out
+
+    @part_list.setter
+    def part_list(self, value) -> None:
+        parts = []
+        for item in value or []:
+            name = str(item).strip()
+            if name and name not in parts:
+                parts.append(name)
+        self.parts = json.dumps(parts, ensure_ascii=False)
+
+    @property
+    def priority_label(self) -> str:
+        return PRIORITY_LABELS.get(self.priority or "medium", self.priority)
 
     def is_scheduled_on(self, day) -> bool:
         """True when the habit is expected to run on `day`."""
@@ -145,6 +201,9 @@ class Habit(Base):
             "weekdays": self.weekday_list,
             "schedule_label": self.schedule_label,
             "target_label": self.target_label,
+            "priority": self.priority or "medium",
+            "priority_label": self.priority_label,
+            "parts": self.part_list,
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "is_archived": bool(self.is_archived),
             "is_demo": bool(self.is_demo),

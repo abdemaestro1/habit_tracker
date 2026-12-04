@@ -16,6 +16,8 @@ class HabitIn(BaseModel):
     target_unit: str = ""
     schedule_type: str = "daily"
     weekdays: list[int] = Field(default_factory=lambda: list(range(7)))
+    priority: str = "medium"
+    parts: list[str] = Field(default_factory=list)
 
     @field_validator("tracking_type")
     @classmethod
@@ -29,6 +31,13 @@ class HabitIn(BaseModel):
     def _schedule(cls, v: str) -> str:
         if v not in ("daily", "weekly"):
             raise ValueError("Unknown schedule type.")
+        return v
+
+    @field_validator("priority")
+    @classmethod
+    def _priority(cls, v: str) -> str:
+        if v not in ("low", "medium", "high", "urgent"):
+            raise ValueError("Priority must be one of: low, medium, high, urgent.")
         return v
 
     @field_validator("weekdays")
@@ -50,6 +59,8 @@ class HabitPatch(BaseModel):
     target_unit: str | None = None
     schedule_type: str | None = None
     weekdays: list[int] | None = None
+    priority: str | None = None
+    parts: list[str] | None = None
 
     @field_validator("tracking_type")
     @classmethod
@@ -65,6 +76,13 @@ class HabitPatch(BaseModel):
             raise ValueError("Unknown schedule type.")
         return v
 
+    @field_validator("priority")
+    @classmethod
+    def _priority(cls, v: str | None) -> str | None:
+        if v is not None and v not in ("low", "medium", "high", "urgent"):
+            raise ValueError("Priority must be one of: low, medium, high, urgent.")
+        return v
+
     @field_validator("weekdays")
     @classmethod
     def _weekdays(cls, v: list[int] | None) -> list[int] | None:
@@ -78,13 +96,16 @@ class RecordIn(BaseModel):
     date: date
     status: str
     value: float | None = None
+    parts_done: list[str] | None = None
     notes: str = ""
 
     @field_validator("status")
     @classmethod
     def _status(cls, v: str) -> str:
-        if v not in ("completed", "not_completed", "skipped"):
-            raise ValueError("Status must be one of: completed, not_completed, skipped.")
+        if v not in ("completed", "half_done", "not_completed", "skipped"):
+            raise ValueError(
+                "Status must be one of: completed, half_done, not_completed, skipped."
+            )
         return v
 
 

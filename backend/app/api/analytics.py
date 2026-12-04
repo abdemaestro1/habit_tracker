@@ -68,6 +68,7 @@ def api_analytics(
             {
                 "name": s["habit"]["name"],
                 "completed": s["completed"],
+                "half_done": s.get("half_done", 0),
                 "not_completed": s["not_completed"],
                 "skipped": s["skipped"],
                 "not_recorded": s["not_recorded"],

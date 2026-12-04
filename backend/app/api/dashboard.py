@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from app.api.deps import DbSession, active_habits, load_records
 from app.models.habit import Habit
-from app.models.habit_record import STATUS_LABELS, HabitRecord
+from app.models.habit_record import STATUS_HALF_DONE, STATUS_LABELS, HabitRecord
 from app.models.reminder import Reminder
 from app.services.date_utils import WEEKDAY_SHORT, format_date, monday_of
 from app.services.goal_progress import goal_dashboard_stats
@@ -18,6 +18,7 @@ from app.services.reminder_scheduler import upcoming_occurrences
 from app.services.statistics import (
     compute_stats,
     daily_series,
+    decided,
     heatmap_days,
     index_records,
     rate,
@@ -87,6 +88,7 @@ def api_dashboard(db: DbSession):
     idx = index_records(records)
     today_scheduled = [h for h in habits if h.is_scheduled_on(today)]
     today_completed = 0
+    today_half = 0
     today_recorded = 0
     for h in today_scheduled:
         rec = idx.get((h.id, today))
@@ -94,6 +96,8 @@ def api_dashboard(db: DbSession):
             today_recorded += 1
             if rec.status == "completed":
                 today_completed += 1
+            elif rec.status == STATUS_HALF_DONE:
+                today_half += 1
 
     # Completion trend: last 30 calendar days.
     trend_start = max(first_day, today - timedelta(days=29))
@@ -141,6 +145,7 @@ def api_dashboard(db: DbSession):
         "active_habits": totals["habits"],
         "today_scheduled": len(today_scheduled),
         "today_completed": today_completed,
+        "today_half": today_half,
         "today_remaining": len(today_scheduled) - today_completed,
         "today_recorded": today_recorded,
         "completion_rate": totals["completion_rate"],
@@ -171,6 +176,7 @@ def api_dashboard(db: DbSession):
                 "completed": row["completed"],
                 "scheduled": row["scheduled"],
                 "recorded": row["completed"]
+                + row.get("half_done", 0)
                 + row["not_completed"]
                 + row["skipped"],
                 "rate": row["rate"],
@@ -206,16 +212,17 @@ def api_week(db: DbSession):
                 "label": WEEKDAY_SHORT[monday.weekday()],
                 "scheduled": 0,
                 "completed": 0,
+                "half_done": 0,
                 "not_completed": 0,
                 "skipped": 0,
                 "not_recorded": 0,
             }
             weeks.append(current)
-        for key in ("scheduled", "completed", "not_completed", "skipped",
-                    "not_recorded"):
-            current[key] += row[key]
+        for key in ("scheduled", "completed", "half_done", "not_completed",
+                    "skipped", "not_recorded"):
+            current[key] += row.get(key, 0)
     for w in weeks:
-        w["rate"] = rate(w["completed"], w["not_completed"])
+        w["rate"] = rate(w["completed"], decided(w["not_completed"], w["half_done"]))
     return {"weeks": weeks}
 
 

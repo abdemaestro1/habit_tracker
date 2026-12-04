@@ -132,6 +132,7 @@ def save_record(payload: RecordIn, db: DbSession):
     record.status = clean["status"]
     record.value = clean["value"]
     record.target_value = clean["target_value"]
+    record.parts_done_list = clean["parts_done"]
     record.notes = clean["notes"]
 
     db.commit()
@@ -191,6 +192,7 @@ def bulk_save(payload: BulkRecordIn, db: DbSession):
         record.status = clean["status"]
         record.value = clean["value"]
         record.target_value = clean["target_value"]
+        record.parts_done_list = clean["parts_done"]
         record.notes = clean["notes"]
         saved.append(record)
 

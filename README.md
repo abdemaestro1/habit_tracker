@@ -17,9 +17,9 @@ ActionLog helps you understand your behaviour objectively through recorded actio
 | Page | What it does |
 |---|---|
 | **Dashboard** | Active habits, today's progress, completion rate, time invested, consistency streak, weekly overview, 30-day completion trend, 16-week calendar heatmap, recent activity. |
-| **Daily Tracker** | Pick any date and record every habit: completed / not completed / skipped, actual values, notes. Saves immediately (no page reload), with per-habit history dots for quick editing of previous days. |
-| **Habits** | Create, edit, archive and delete habits. Four tracking types, custom categories, daily or selected-weekday schedules. |
-| **Calendar** | Month grid plotting scheduled / completed / missed / skipped habits, goals, milestones and reminders, with a date-range filter. |
+| **Daily Tracker** | Pick any date and record every habit: completed / half done / not completed / skipped, actual values, notes. Saves immediately (no page reload), with per-habit history dots for quick editing of previous days. |
+| **Habits** | Create, edit, archive and delete habits. Four tracking types, custom categories, every-day or selected-weekday schedules, a priority (low → urgent) and optional **partitions** (e.g. PRAY → FAJR / DOHR / ASR / MA8REB / ISHA). Cards are grouped by how often they run. |
+| **Calendar** | Month grid plotting scheduled / completed / half done / missed / skipped habits, goals, milestones and reminders, with a date-range filter. |
 | **Goals** | Long-term outcomes with milestones and manual or habit-computed progress. **Progress never auto-completes a goal** — reaching 100 % or finishing every milestone never closes it; only an explicit status change does. |
 | **Analytics** | Today / last 7 days / this week / … / custom range. Seven interactive charts plus a per-habit performance table. |
 | **Reports** | Factual report for a period: headline numbers, best & weakest habits, most active weekdays, previous-period comparison, observable trends, charts. Print / Save-as-PDF, CSV export, JSON backup. |
@@ -38,12 +38,15 @@ ActionLog helps you understand your behaviour objectively through recorded actio
 
 | Status | Meaning | In completion rate? |
 |---|---|---|
-| **Completed** | You performed the action. | ✅ numerator |
-| **Not completed** | You confirmed it did not happen (includes partial progress). | ✅ denominator |
+| **Completed** | You performed the whole action (a partitioned habit: every part). | ✅ numerator |
+| **Half done** | Partial progress — asks *how much* (e.g. 60 of 100), or is derived from the parts ticked. | ✅ denominator only |
+| **Not completed** | You confirmed it did not happen. | ✅ denominator |
 | **Skipped** | Deliberately not attempted. | ❌ reported separately |
 | **Not recorded** | No record stored — may just be forgotten. | ❌ reported as missing data |
 
 Unscheduled days are never counted. **Not recording is not the same as failing.**
+A *half done* record is a real decision — it counts toward coverage, never toward
+the streak, and never toward the completion-rate numerator.
 
 ---
 
@@ -139,7 +142,7 @@ python scripts/verify_parity.py     # exits 0 when every row matches
 
 ```bash
 cd backend
-pytest                              # 140 tests, SQLite by default
+pytest                              # 161 tests, SQLite by default
 
 # run the same suite against real PostgreSQL:
 ACTIONLOG_TEST_DATABASE_URL="postgresql+psycopg://actionlog:actionlog_local_dev@127.0.0.1:5432/actionlog" pytest
@@ -155,8 +158,9 @@ python scripts/e2e_frontend.py
 ```
 
 Uses your installed **Edge** (`channel="msedge"`, no browser download) and covers:
-tracker CRUD (create → record → reload → status change → delete),
-goal + milestone flow (including "progress never auto-completes"),
+tracker CRUD (create → record → reload → half-done amount → status change → delete),
+habit features (empty modal, priority, partitions, schedule grouping, part-derived
+status), goal + milestone flow (including "progress never auto-completes"),
 reminder tick (dedup on re-tick), and the calendar view.
 It is non-destructive — it creates uniquely named `E2E <tag>` entities and
 removes them afterwards, so it is safe against a populated database.
@@ -171,15 +175,18 @@ Dashboard, Analytics and Reports always agree.
 **Completion rate**
 
 ```
-completed / (completed + not_completed) × 100
+completed / (completed + half_done + not_completed) × 100
 ```
 
+- *Half done* records are *decisions*: they belong to the denominator but never
+  to the numerator, so partial progress lowers the rate honestly instead of
+  being silently ignored (or mistaken for a completion).
 - Skipped records are **excluded from the denominator** and reported separately.
 - Not-recorded scheduled days are **never** counted as failures; they appear as
   *not recorded* and feed the **logging coverage** metric:
 
 ```
-coverage = (completed + not_completed + skipped) / scheduled × 100
+coverage = (completed + half_done + not_completed + skipped) / scheduled × 100
 ```
 
 **Other rules**
@@ -197,7 +204,7 @@ coverage = (completed + not_completed + skipped) / scheduled × 100
 - **Streaks** count consecutive *scheduled* days with a completed record.
   An incomplete **today** does not end the current streak (it may still be
   pending); unscheduled days are neutral. The overall streak requires every
-  habit due that day to be completed.
+  habit due that day to be completed. **Half-done days never extend a streak.**
 - Habits **archived** are excluded from statistics; their records remain.
 - A record may not be dated before the habit's creation date — otherwise it
   would silently drop out of every calculation.
@@ -358,16 +365,18 @@ The E2E suite drives **installed Edge via Playwright** to exercise the real UI.
 ## 12. Migration summary (legacy Flask/SQLite → Next.js 16 + FastAPI/PostgreSQL)
 
 - **PostgreSQL 16** runs via Docker (`actionlog-postgres`, `:5432`).
-- **140 backend tests** pass both on SQLite (default) and against real PostgreSQL.
+- **161 backend tests** pass both on SQLite (default) and against real PostgreSQL.
 - **Alembic** initial revision (`2dc4741c2349`) mirrors the legacy SQLite DDL;
   `alembic upgrade head` applies cleanly and `alembic check` reports no pending
-  operations.
+  operations. A follow-up revision (`9f3c1d2a4b7e`) adds habit `priority` /
+  `parts`, record `parts_done` and the `half_done` status constraint.
 - **Parity gates**: `verify_parity.py` compares columns, indexes, FKs
   (incl. `ON DELETE CASCADE`), the unique constraint and every row against the
   legacy `actionlog.db` — proven to pass on clean data and to fail (exit 1) on
   injected corruption.
 - **Importer**: idempotent (`run1 +7/+1/+0`, re-run `+0/+0/+0`).
-- **E2E**: `scripts/e2e_frontend.py` covers tracker CRUD, goal + milestone
+- **E2E**: `scripts/e2e_frontend.py` covers tracker CRUD, habit features
+  (modal reset / priority / partitions / grouping), goal + milestone
   flow, reminder tick (with dedup), and the calendar view; uses installed Edge.
 
 ---

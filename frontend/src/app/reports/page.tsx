@@ -113,10 +113,11 @@ export default function ReportsPage() {
         <SectionTitle right={<span className="text-[0.7rem]" style={{ color: "var(--faint)" }}>vs {r.previous_period.display}</span>}>
           Totals
         </SectionTitle>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {[
             { label: "Completion", value: fmtPct(t.completion_rate), delta: r.deltas.completion_rate, suffix: "%" },
             { label: "Completed", value: fmtNum(t.completed), delta: r.deltas.completed },
+            { label: "Half done", value: fmtNum(t.half_done), delta: r.deltas.half_done },
             { label: "Scheduled", value: fmtNum(t.scheduled), delta: r.deltas.scheduled },
             { label: "Skipped", value: fmtNum(t.skipped), delta: r.deltas.skipped, invert: true },
             { label: "Not recorded", value: fmtNum(t.not_recorded), delta: r.deltas.not_recorded, invert: true },
@@ -139,7 +140,7 @@ export default function ReportsPage() {
       <div className="grid gap-5 xl:grid-cols-3">
         {/* ---- Per-habit distribution ---- */}
         <Card className="xl:col-span-2">
-          <SectionTitle right={<span className="text-[0.7rem]" style={{ color: "var(--faint)" }}>completed vs missed</span>}>
+          <SectionTitle right={<span className="text-[0.7rem]" style={{ color: "var(--faint)" }}>completed vs half vs missed</span>}>
             Habit distribution
           </SectionTitle>
           {r.charts.distribution.length === 0 ? (
@@ -158,6 +159,7 @@ export default function ReportsPage() {
                     contentStyle={CHART_TOOLTIP}
                   />
                   <Bar dataKey="completed" stackId="a" fill="var(--success)" name="Completed" />
+                  <Bar dataKey="half_done" stackId="a" fill="var(--info)" name="Half done" />
                   <Bar dataKey="not_completed" stackId="a" fill="var(--danger)" name="Missed" />
                   <Bar dataKey="skipped" stackId="a" fill="var(--warning)" name="Skipped" />
                 </BarChart>
@@ -249,7 +251,7 @@ export default function ReportsPage() {
           <ul className="space-y-2">
             {r.trends.map((tr, i) => (
               <li key={`t${i}`} className="rounded-lg border px-3 py-2 text-xs" style={{ borderColor: "var(--line)", background: "var(--surface-2)" }}>
-                {tr.text}
+                {typeof tr === "string" ? tr : tr.text}
               </li>
             ))}
             {(insights?.insights ?? []).slice(0, 5).map((ins) => (
@@ -265,8 +267,9 @@ export default function ReportsPage() {
       </Card>
 
       <p className="text-center text-[0.7rem]" style={{ color: "var(--faint)" }}>
-        Report generated {fmtDate(r.generated_at)} · statistics exclude skipped
-        days from the denominator and never count unrecorded days as failures.
+        Report generated {fmtDate(r.generated_at)} · half-done entries count as
+        recorded decisions but never as completions; skipped days are excluded
+        from the denominator and unrecorded days are never counted as failures.
       </p>
     </div>
   );

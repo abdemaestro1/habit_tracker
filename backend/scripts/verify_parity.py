@@ -52,6 +52,14 @@ DATETIME_COLUMNS = {"created_at", "updated_at", "completed_at",
 DATE_COLUMNS = {"date", "start_date", "deadline", "remind_date", "repeat_until",
                 "scheduled_for"}
 
+# Columns introduced by the new app after the legacy schema was frozen.
+# They exist only in PostgreSQL by design, so the schema comparison must not
+# flag them as drift (legacy columns still have to match exactly).
+NEW_ONLY_COLUMNS = {
+    "habits": {"priority", "parts"},
+    "habit_records": {"parts_done"},
+}
+
 
 def canonical(value, column: str):
     """Normalise a value from either database into a comparable form."""
@@ -174,6 +182,10 @@ def compare_schema(engine, source: Path) -> list[str]:
                 c["name"]: (str(c["type"]), not c["nullable"])
                 for c in insp.get_columns(table)
             }
+            # New-app columns are expected to exist only on the PostgreSQL
+            # side; everything else must line up with the legacy DDL.
+            for extra in NEW_ONLY_COLUMNS.get(table, set()):
+                pg_cols.pop(extra, None)
             if set(sq_cols) != set(pg_cols):
                 problems.append(
                     f"{table}: column set differs "

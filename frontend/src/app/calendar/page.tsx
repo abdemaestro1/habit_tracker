@@ -15,6 +15,7 @@ import type { CalendarEvent } from "@/lib/types";
 const EVENT_COLORS: Record<string, string> = {
   scheduled: "var(--brand)",
   completed: "var(--success)",
+  half: "var(--info)",
   missed: "var(--danger)",
   skipped: "var(--warning)",
   goal: "var(--accent)",
@@ -105,6 +106,7 @@ export default function CalendarPage() {
           {[
             { c: EVENT_COLORS.scheduled, t: "scheduled" },
             { c: EVENT_COLORS.completed, t: "completed" },
+            { c: EVENT_COLORS.half, t: "half done" },
             { c: EVENT_COLORS.missed, t: "missed" },
             { c: EVENT_COLORS.skipped, t: "skipped" },
             { c: EVENT_COLORS.goal, t: "goal" },

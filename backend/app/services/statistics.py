@@ -9,8 +9,10 @@ this module, so all pages stay consistent.
 
 Calculation rules (see project specification, section 8):
 
-* Completion rate = completed / (completed + not_completed) x 100.
-  Skipped records are excluded from the denominator and reported separately.
+* Completion rate = completed / (completed + half_done + not_completed) x 100.
+  "Half done" is a recorded decision but *not* a completion — only "Done"
+  counts in the numerator. Skipped records are excluded from the denominator
+  and reported separately.
 * Not-recorded scheduled days are reported separately (logging coverage);
   they are never silently counted as failures.
 * Only scheduled days take part in completion calculations.
@@ -35,9 +37,29 @@ from app.services.date_utils import (
 )
 
 STATUS_COMPLETED = "completed"
+STATUS_HALF_DONE = "half_done"
 STATUS_NOT_COMPLETED = "not_completed"
 STATUS_SKIPPED = "skipped"
 STATUS_NOT_RECORDED = "not_recorded"
+
+# Statuses that count as a *recorded decision* (they appear in coverage and
+# in the completion-rate denominator; "skipped" is excluded from the rate).
+RECORDED_STATUSES = (
+    STATUS_COMPLETED,
+    STATUS_HALF_DONE,
+    STATUS_NOT_COMPLETED,
+    STATUS_SKIPPED,
+)
+
+
+def decided(not_completed, half_done=0):
+    """Confirmed decisions for the completion-rate denominator.
+
+    A half-done record is a decision that the habit was *not* completed in
+    full, so it joins "not completed" in the denominator — only "Done"
+    counts as a completion.
+    """
+    return not_completed + half_done
 
 
 # ----------------------------------------------------------------------
@@ -212,6 +234,7 @@ def habit_summary(habit, records, start, end, today=None):
     counts = {
         "scheduled": len(days),
         STATUS_COMPLETED: 0,
+        STATUS_HALF_DONE: 0,
         STATUS_NOT_COMPLETED: 0,
         STATUS_SKIPPED: 0,
         STATUS_NOT_RECORDED: 0,
@@ -226,11 +249,7 @@ def habit_summary(habit, records, start, end, today=None):
 
     for day in days:
         rec = idx.get((habit.id, day))
-        if rec is None or rec.status not in (
-            STATUS_COMPLETED,
-            STATUS_NOT_COMPLETED,
-            STATUS_SKIPPED,
-        ):
+        if rec is None or rec.status not in RECORDED_STATUSES:
             counts[STATUS_NOT_RECORDED] += 1
             daily.append(
                 {"date": day.isoformat(), "status": STATUS_NOT_RECORDED, "value": None}
@@ -257,11 +276,7 @@ def habit_summary(habit, records, start, end, today=None):
                 duration_minutes += rec.value
                 duration_sessions += 1
 
-    recorded = (
-        counts[STATUS_COMPLETED]
-        + counts[STATUS_NOT_COMPLETED]
-        + counts[STATUS_SKIPPED]
-    )
+    recorded = sum(counts[s] for s in RECORDED_STATUSES)
     streaks = habit_streaks(habit, habit_records, today=today)
 
     return {
@@ -269,11 +284,15 @@ def habit_summary(habit, records, start, end, today=None):
         "habit": habit.to_dict(),
         "scheduled": counts["scheduled"],
         "completed": counts[STATUS_COMPLETED],
+        "half_done": counts[STATUS_HALF_DONE],
         "not_completed": counts[STATUS_NOT_COMPLETED],
         "skipped": counts[STATUS_SKIPPED],
         "not_recorded": counts[STATUS_NOT_RECORDED],
         "recorded": recorded,
-        "completion_rate": rate(counts[STATUS_COMPLETED], counts[STATUS_NOT_COMPLETED]),
+        "completion_rate": rate(
+            counts[STATUS_COMPLETED],
+            decided(counts[STATUS_NOT_COMPLETED], counts[STATUS_HALF_DONE]),
+        ),
         "coverage": coverage(recorded, counts["scheduled"]),
         "actual_sum": round(actual_sum, 2),
         "target_sum": round(target_sum, 2),
@@ -298,13 +317,15 @@ def daily_series(habits, records, start, end):
     rows = []
     for day in daterange(start, end):
         due = [h for h in habits if h.is_scheduled_on(day)]
-        completed = not_completed = skipped = 0
+        completed = half_done = not_completed = skipped = 0
         for h in due:
             rec = idx.get((h.id, day))
             if rec is None:
                 continue
             if rec.status == STATUS_COMPLETED:
                 completed += 1
+            elif rec.status == STATUS_HALF_DONE:
+                half_done += 1
             elif rec.status == STATUS_NOT_COMPLETED:
                 not_completed += 1
             elif rec.status == STATUS_SKIPPED:
@@ -315,10 +336,15 @@ def daily_series(habits, records, start, end):
                 "date": day.isoformat(),
                 "scheduled": scheduled,
                 "completed": completed,
+                "half_done": half_done,
                 "not_completed": not_completed,
                 "skipped": skipped,
-                "not_recorded": scheduled - completed - not_completed - skipped,
-                "rate": rate(completed, not_completed),
+                "not_recorded": scheduled
+                - completed
+                - half_done
+                - not_completed
+                - skipped,
+                "rate": rate(completed, decided(not_completed, half_done)),
             }
         )
     return rows
@@ -332,6 +358,7 @@ def weekday_series(daily_rows):
             "name": WEEKDAY_LONG[i],
             "scheduled": 0,
             "completed": 0,
+            "half_done": 0,
             "not_completed": 0,
             "skipped": 0,
             "not_recorded": 0,
@@ -344,6 +371,7 @@ def weekday_series(daily_rows):
         b = buckets[day.weekday()]
         b["scheduled"] += row["scheduled"]
         b["completed"] += row["completed"]
+        b["half_done"] += row.get("half_done", 0)
         b["not_completed"] += row["not_completed"]
         b["skipped"] += row["skipped"]
         b["not_recorded"] += row["not_recorded"]
@@ -352,8 +380,10 @@ def weekday_series(daily_rows):
     out = []
     for i in range(7):
         b = buckets[i]
-        b["recorded"] = b["completed"] + b["not_completed"] + b["skipped"]
-        b["rate"] = rate(b["completed"], b["not_completed"])
+        b["recorded"] = (
+            b["completed"] + b["half_done"] + b["not_completed"] + b["skipped"]
+        )
+        b["rate"] = rate(b["completed"], decided(b["not_completed"], b["half_done"]))
         b["coverage"] = coverage(b["recorded"], b["scheduled"])
         out.append(b)
     return out
@@ -366,7 +396,7 @@ def _compact_stats(habits, records, start, end, today=None):
     """Small stats bundle for a week/month slice."""
     today = today or date.today()
     idx = index_records(records)
-    scheduled = completed = not_completed = skipped = 0
+    scheduled = completed = half_done = not_completed = skipped = 0
     duration = 0.0
     for h in habits:
         for day in scheduled_dates(h, start, end):
@@ -376,23 +406,26 @@ def _compact_stats(habits, records, start, end, today=None):
                 continue
             if rec.status == STATUS_COMPLETED:
                 completed += 1
+            elif rec.status == STATUS_HALF_DONE:
+                half_done += 1
             elif rec.status == STATUS_NOT_COMPLETED:
                 not_completed += 1
             elif rec.status == STATUS_SKIPPED:
                 skipped += 1
             if h.tracking_type == "duration" and rec.value:
                 duration += rec.value
-    recorded = completed + not_completed + skipped
+    recorded = completed + half_done + not_completed + skipped
     return {
         "start": start.isoformat(),
         "end": end.isoformat(),
         "scheduled": scheduled,
         "completed": completed,
+        "half_done": half_done,
         "not_completed": not_completed,
         "skipped": skipped,
         "not_recorded": scheduled - recorded,
         "recorded": recorded,
-        "rate": rate(completed, not_completed),
+        "rate": rate(completed, decided(not_completed, half_done)),
         "coverage": coverage(recorded, scheduled),
         "duration_minutes": round(duration, 2),
     }
@@ -442,6 +475,7 @@ def compute_stats(habits, records, start, end, today=None, with_streaks=True):
         "habits": len(active),
         "scheduled": 0,
         STATUS_COMPLETED: 0,
+        STATUS_HALF_DONE: 0,
         STATUS_NOT_COMPLETED: 0,
         STATUS_SKIPPED: 0,
         STATUS_NOT_RECORDED: 0,
@@ -454,6 +488,7 @@ def compute_stats(habits, records, start, end, today=None, with_streaks=True):
     for s in summaries:
         totals["scheduled"] += s["scheduled"]
         totals[STATUS_COMPLETED] += s["completed"]
+        totals[STATUS_HALF_DONE] += s["half_done"]
         totals[STATUS_NOT_COMPLETED] += s["not_completed"]
         totals[STATUS_SKIPPED] += s["skipped"]
         totals[STATUS_NOT_RECORDED] += s["not_recorded"]
@@ -465,7 +500,8 @@ def compute_stats(habits, records, start, end, today=None, with_streaks=True):
 
     totals["duration_minutes"] = round(totals["duration_minutes"], 2)
     totals["completion_rate"] = rate(
-        totals[STATUS_COMPLETED], totals[STATUS_NOT_COMPLETED]
+        totals[STATUS_COMPLETED],
+        decided(totals[STATUS_NOT_COMPLETED], totals[STATUS_HALF_DONE]),
     )
     totals["coverage"] = coverage(totals["recorded"], totals["scheduled"])
     totals["avg_duration_minutes"] = safe_avg(
@@ -502,6 +538,7 @@ def compare_totals(current, previous):
     keys = [
         "scheduled",
         STATUS_COMPLETED,
+        STATUS_HALF_DONE,
         STATUS_NOT_COMPLETED,
         STATUS_SKIPPED,
         STATUS_NOT_RECORDED,
@@ -545,7 +582,10 @@ def trend_points(daily_rows):
             "scheduled": row["scheduled"],
             "recorded": row["recorded"]
             if "recorded" in row
-            else row["completed"] + row["not_completed"] + row["skipped"],
+            else row["completed"]
+            + row.get("half_done", 0)
+            + row["not_completed"]
+            + row["skipped"],
         }
         for row in daily_rows
     ]
@@ -558,7 +598,10 @@ def heatmap_days(daily_rows):
             "date": row["date"],
             "completed": row["completed"],
             "scheduled": row["scheduled"],
-            "recorded": row["completed"] + row["not_completed"] + row["skipped"],
+            "recorded": row["completed"]
+            + row.get("half_done", 0)
+            + row["not_completed"]
+            + row["skipped"],
             "rate": row["rate"],
         }
         for row in daily_rows

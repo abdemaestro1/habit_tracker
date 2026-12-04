@@ -14,7 +14,7 @@ from sqlalchemy import func, select
 from app.api.deps import DbSession, api_error, from_validation
 from app.models.category import Category
 from app.models.habit import Habit
-from app.models.habit_record import HabitRecord
+from app.models.habit_record import VALID_STATUSES, HabitRecord
 from app.schemas.habits import CategoryIn, DeleteConfirm
 from app.services import sample_data
 from app.services.validation import ValidationError, validate_category_payload
@@ -145,10 +145,16 @@ async def api_restore(request: Request, db: DbSession):
                 target_value=habit_data.get("target_value"),
                 target_unit=str(habit_data.get("target_unit") or "")[:30],
                 schedule_type=habit_data.get("schedule_type") or "daily",
+                priority=str(habit_data.get("priority") or "medium").lower(),
                 created_at=created_at or datetime.now(),
                 is_archived=bool(habit_data.get("is_archived")),
                 is_demo=bool(habit_data.get("is_demo")),
             )
+            if habit.priority not in ("low", "medium", "high", "urgent"):
+                habit.priority = "medium"
+            parts = habit_data.get("parts")
+            if isinstance(parts, list):
+                habit.part_list = parts
             days = habit_data.get("weekdays")
             if isinstance(days, list) and days:
                 try:
@@ -177,7 +183,7 @@ async def api_restore(request: Request, db: DbSession):
                 warnings.append(f"Skipped a record with invalid date {raw_date!r}.")
                 continue
             status = rec.get("status")
-            if status not in ("completed", "not_completed", "skipped"):
+            if status not in VALID_STATUSES:
                 continue
 
             existing = db.scalar(
@@ -194,6 +200,9 @@ async def api_restore(request: Request, db: DbSession):
             existing.status = status
             existing.value = rec.get("value")
             existing.target_value = rec.get("target_value")
+            parts_done = rec.get("parts_done")
+            if isinstance(parts_done, list):
+                existing.parts_done_list = parts_done
             existing.notes = str(rec.get("notes") or "")[:1000]
             existing.is_demo = bool(rec.get("is_demo"))
             records_created += 1

@@ -34,6 +34,11 @@ def _rank_habits(summaries, key, reverse=True, minimum_scheduled=1):
     return eligible
 
 
+def _decided(entry) -> int:
+    """Recorded decisions: completed + half_done + not_completed."""
+    return entry["completed"] + entry.get("half_done", 0) + entry["not_completed"]
+
+
 def _weekday_ranking(weekday_rows):
     ranked = [w for w in weekday_rows if w["rate"] is not None]
     ranked.sort(key=lambda w: w["rate"], reverse=True)
@@ -61,10 +66,7 @@ def build_report(period_id=None, start=None, end=None, habits=None, records=None
 
     # Habit rows that never had a confirmed decision are excluded from the
     # "lowest completion" list (no data is not the same as poor performance).
-    has_data = [
-        s for s in summaries
-        if (s["completed"] + s["not_completed"]) > 0
-    ]
+    has_data = [s for s in summaries if _decided(s) > 0]
     worst = [s for s in ranked_worst if s in has_data]
 
     trends = _describe_trends(current, previous, deltas, weekday_ranked)
@@ -88,8 +90,7 @@ def build_report(period_id=None, start=None, end=None, habits=None, records=None
         "deltas": deltas,
         "habits": summaries,
         "best_habits": [
-            _habit_brief(s) for s in ranked_best[:5]
-            if (s["completed"] + s["not_completed"]) > 0
+            _habit_brief(s) for s in ranked_best[:5] if _decided(s) > 0
         ],
         "lowest_habits": [_habit_brief(s) for s in worst[:5]],
         "weekdays": current["weekday"],
@@ -101,7 +102,7 @@ def build_report(period_id=None, start=None, end=None, habits=None, records=None
                 "scheduled": w["scheduled"],
             }
             for w in weekday_ranked[:3]
-            if (w["completed"] + w["not_completed"]) > 0
+            if _decided(w) > 0
         ],
         "trends": trends,
         "charts": {
@@ -110,6 +111,7 @@ def build_report(period_id=None, start=None, end=None, habits=None, records=None
                 {
                     "name": s["habit"]["name"],
                     "completed": s["completed"],
+                    "half_done": s.get("half_done", 0),
                     "not_completed": s["not_completed"],
                     "skipped": s["skipped"],
                     "not_recorded": s["not_recorded"],
@@ -131,6 +133,7 @@ def _habit_brief(summary):
         "tracking_type": summary["habit"]["tracking_type"],
         "scheduled": summary["scheduled"],
         "completed": summary["completed"],
+        "half_done": summary.get("half_done", 0),
         "not_completed": summary["not_completed"],
         "skipped": summary["skipped"],
         "not_recorded": summary["not_recorded"],
@@ -210,6 +213,14 @@ def _describe_trends(current, previous, deltas, weekday_ranked):
             "excluded from the completion-rate denominator."
         )
 
+    # Half-done (partial progress) entries.
+    if totals.get("half_done"):
+        trends.append(
+            f"{totals['half_done']} scheduled entries were recorded as half done "
+            "(partial progress): they count as recorded decisions but not as "
+            "completions."
+        )
+
     # Not recorded.
     if totals["not_recorded"]:
         trends.append(
@@ -221,8 +232,7 @@ def _describe_trends(current, previous, deltas, weekday_ranked):
     if weekday_ranked:
         best = weekday_ranked[0]
         worst_candidates = [
-            w for w in reversed(weekday_ranked)
-            if (w["completed"] + w["not_completed"]) > 0
+            w for w in reversed(weekday_ranked) if _decided(w) > 0
         ]
         line = f"Highest recorded completion rate: {best['name']} ({best['rate']}%)."
         if worst_candidates and worst_candidates[0] is not best:

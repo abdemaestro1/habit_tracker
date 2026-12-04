@@ -16,7 +16,16 @@ import { useHabits, useSaveRecord, useTracker } from "@/lib/queries";
 import { shiftDate, useToday } from "@/lib/useToday";
 import type { HabitRecord, RecordStatus, TrackerItem } from "@/lib/types";
 
-const STATUS_ORDER: RecordStatus[] = ["completed", "not_completed", "skipped"];
+// Done / Half / Missed / Skip — "Half" is hidden for partitioned habits,
+// whose status is derived from which parts were ticked instead.
+const STATUS_ORDER: RecordStatus[] = ["completed", "half_done", "not_completed", "skipped"];
+
+const STATUS_BUTTON: Record<RecordStatus, { label: string; bg: string; fg: string; bd: string }> = {
+  completed: { label: "✓ Done", bg: "var(--success-soft)", fg: "var(--success)", bd: "var(--success)" },
+  half_done: { label: "◐ Half", bg: "var(--info-soft)", fg: "var(--info)", bd: "var(--info)" },
+  not_completed: { label: "✕ Missed", bg: "var(--danger-soft)", fg: "var(--danger)", bd: "var(--danger)" },
+  skipped: { label: "↷ Skip", bg: "var(--warning-soft)", fg: "var(--warning)", bd: "var(--warning)" },
+};
 
 // ---------------------------------------------------------------------------
 // Date navigation helpers
@@ -53,31 +62,81 @@ function TrackerRow({
 
   const status: RecordStatus | null = record?.status ?? null;
 
+  const isBoolean = habit.tracking_type === "boolean";
   const isTimed = habit.tracking_type === "duration";
-  const isCounted =
-    habit.tracking_type === "count" || habit.tracking_type === "quantity";
-  const needsValue = (isTimed || isCounted) && status === "completed";
+
+  // Partitioned habits derive their status from the parts ticked today.
+  const parts = habit.parts ?? [];
+  const isPartitioned = parts.length > 0;
+  const doneParts = record?.parts_done ?? [];
+
+  // The amount question only appears for "half done" on a non-partitioned
+  // habit — partitions already answer "how much" part by part.
+  const showAmount = status === "half_done" && !isPartitioned;
 
   const setStatus = async (next: RecordStatus) => {
-    await onSave({
+    // Entering "half done" from another status starts a fresh question —
+    // don't pre-fill it with the full target from a previous "Done".
+    if (next === "half_done" && status !== "half_done") setValue("");
+    const payload: Partial<HabitRecord> = {
       habit_id: habit.id,
       date,
       status: next,
-      value: next === "completed" && value !== "" ? Number(value) : null,
-      notes: notes,
-    });
+      notes,
+      // "Done" sends no amount: the backend stores the target (100%).
+      value: next === "half_done" && value !== "" ? Number(value) : null,
+    };
+    if (isPartitioned) {
+      // Keep the part chips in step with the button the user pressed.
+      payload.parts_done = next === "completed" ? parts : [];
+    }
+    await onSave(payload);
   };
 
   const saveValue = async () => {
     if (!status) return;
+    // Only "half done" records an amount — a Done/missed/skipped row keeps
+    // the semantics of its status (Done = the full target, always 100%).
+    // Partitioned habits re-derive their percentage from the parts instead.
+    const amount =
+      status === "half_done" && !isPartitioned && value !== "" ? Number(value) : null;
     await onSave({
       habit_id: habit.id,
       date,
       status,
-      value: value === "" ? null : Number(value),
+      value: amount,
+      parts_done: isPartitioned ? doneParts : undefined,
       notes,
     });
   };
+
+  const togglePart = async (name: string) => {
+    const next = doneParts.includes(name)
+      ? doneParts.filter((p) => p !== name)
+      : [...doneParts, name];
+    // Derive the status from the parts: all → done, some → half, none → missed.
+    const derived: RecordStatus =
+      next.length === 0
+        ? "not_completed"
+        : next.length === parts.length
+          ? "completed"
+          : "half_done";
+    await onSave({
+      habit_id: habit.id,
+      date,
+      status: derived,
+      parts_done: next,
+      value: null,
+      notes,
+    });
+  };
+
+  const amountLabel = isBoolean ? "How much?" : isTimed ? "Minutes" : habit.target_unit || "Amount";
+  const amountHint = isBoolean
+    ? "percent done"
+    : habit.target_value
+      ? `of ${habit.target_value}`
+      : "";
 
   return (
     <div
@@ -112,13 +171,9 @@ function TrackerRow({
         {/* Status buttons */}
         <div className="flex flex-wrap items-center gap-1.5">
           {STATUS_ORDER.map((s) => {
+            if (s === "half_done" && isPartitioned) return null; // parts derive it
             const active = status === s;
-            const style =
-              s === "completed"
-                ? { bg: "var(--success-soft)", fg: "var(--success)", bd: "var(--success)" }
-                : s === "not_completed"
-                  ? { bg: "var(--danger-soft)", fg: "var(--danger)", bd: "var(--danger)" }
-                  : { bg: "var(--warning-soft)", fg: "var(--warning)", bd: "var(--warning)" };
+            const style = STATUS_BUTTON[s];
             return (
               <button
                 key={s}
@@ -134,36 +189,84 @@ function TrackerRow({
                 }}
                 title={statuses[s]}
               >
-                {s === "completed" ? "✓ Done" : s === "not_completed" ? "✕ Missed" : "↷ Skip"}
+                {style.label}
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* Value + notes row */}
-      {(needsValue || (isTimed && status) || (isCounted && status) || record?.notes) && (
+      {/* Partition chips: tick the parts done today */}
+      {isPartitioned && (
+        <div className="mt-3">
+          <div className="mb-1.5 flex items-center gap-2">
+            <span className="text-[0.65rem] font-bold uppercase" style={{ color: "var(--faint)" }}>
+              parts
+            </span>
+            <span className="text-[0.68rem]" style={{ color: "var(--muted)" }}>
+              {doneParts.length} of {parts.length} done
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {parts.map((p) => {
+              const done = doneParts.includes(p);
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  disabled={saving || !scheduled}
+                  onClick={() => void togglePart(p)}
+                  className="btn btn-sm"
+                  style={{
+                    background: done ? "var(--success-soft)" : "transparent",
+                    color: done ? "var(--success)" : "var(--muted)",
+                    borderColor: done ? "var(--success)" : "var(--line-strong)",
+                    borderWidth: 1,
+                    fontWeight: done ? 700 : 500,
+                  }}
+                  title={done ? `Done: ${p}` : `Not done: ${p}`}
+                >
+                  {done ? "✓ " : ""}
+                  {p}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Amount (half done only) + notes row */}
+      {(showAmount || status || record?.notes) && (
         <div className="mt-3 flex flex-wrap items-end gap-2">
-          {(isTimed || isCounted) && (
-            <div className="w-36">
+          {showAmount && (
+            <div className="w-40">
               <label className="label" htmlFor={`v-${habit.id}`}>
-                {isTimed ? "Minutes" : habit.target_unit || "Amount"}
+                {amountLabel}
               </label>
-              <input
-                id={`v-${habit.id}`}
-                type="number"
-                min="0"
-                step="any"
-                className="input"
-                value={value}
-                placeholder={habit.target_value ? `target ${habit.target_value}` : "0"}
-                onChange={(e) => setValue(e.target.value)}
-                onBlur={() => void saveValue()}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") void saveValue();
-                }}
-                disabled={saving || !status}
-              />
+              <div className="flex items-center gap-1.5">
+                <input
+                  id={`v-${habit.id}`}
+                  type="number"
+                  min="0"
+                  max={isBoolean ? 100 : undefined}
+                  step="any"
+                  className="input"
+                  value={value}
+                  placeholder={isBoolean ? "e.g. 60" : habit.target_value ? `of ${habit.target_value}` : "0"}
+                  onChange={(e) => setValue(e.target.value)}
+                  onBlur={() => void saveValue()}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void saveValue();
+                  }}
+                  disabled={saving || !status}
+                  autoFocus
+                />
+                {amountHint && (
+                  <span className="shrink-0 text-[0.68rem]" style={{ color: "var(--faint)" }}>
+                    {amountHint}
+                  </span>
+                )}
+              </div>
             </div>
           )}
           <button
@@ -200,13 +303,23 @@ function TrackerRow({
             const color =
               h.status === "completed"
                 ? "var(--success)"
-                : h.status === "not_completed"
-                  ? "var(--danger)"
-                  : h.status === "skipped"
-                    ? "var(--warning)"
-                    : "var(--surface-3)";
+                : h.status === "half_done"
+                  ? "var(--info)"
+                  : h.status === "not_completed"
+                    ? "var(--danger)"
+                    : h.status === "skipped"
+                      ? "var(--warning)"
+                      : "var(--surface-3)";
             const char =
-              h.status === "completed" ? "✓" : h.status === "not_completed" ? "✕" : h.status === "skipped" ? "↷" : "·";
+              h.status === "completed"
+                ? "✓"
+                : h.status === "half_done"
+                  ? "◐"
+                  : h.status === "not_completed"
+                    ? "✕"
+                    : h.status === "skipped"
+                      ? "↷"
+                      : "·";
             return (
               <span
                 key={h.date}
@@ -263,6 +376,7 @@ export default function TrackerPage() {
   const rel = relativeLabel(date, today);
   const scheduledCount = data.habits.filter((h) => h.scheduled).length;
   const doneCount = data.habits.filter((h) => h.record?.status === "completed").length;
+  const halfCount = data.habits.filter((h) => h.record?.status === "half_done").length;
 
   return (
     <div className="space-y-5">
@@ -311,6 +425,11 @@ export default function TrackerPage() {
           <span style={{ color: "var(--muted)" }}> of </span>
           <span className="font-bold">{scheduledCount}</span>
           <span style={{ color: "var(--muted)" }}> scheduled completed</span>
+          {halfCount > 0 && (
+            <span className="ml-2 chip" style={{ background: "var(--info-soft)", color: "var(--info)" }}>
+              {halfCount} half done
+            </span>
+          )}
         </div>
         <div className="h-2 min-w-32 flex-1 overflow-hidden rounded-full" style={{ background: "var(--surface-3)" }}>
           <div
@@ -357,8 +476,9 @@ export default function TrackerPage() {
           <div className="flex flex-wrap items-center gap-2 text-xs" style={{ color: "var(--muted)" }}>
             <span className="font-semibold">Shortcuts:</span>
             <span>
-              Click <b>✓ Done</b> to record completion — values save automatically when
-              you leave the field. Skipped days never count against you; missing days are
+              Click <b>✓ Done</b> for the full habit, or <b>◐ Half</b> to record partial
+              progress (e.g. 60 of 100). Habits with parts derive their status from the
+              parts you tick. Skipped days never count against you; missing days are
               reported as <i>not recorded</i>, never as failures.
             </span>
           </div>

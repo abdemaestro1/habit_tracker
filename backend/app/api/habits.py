@@ -54,7 +54,8 @@ def list_habits(
         ).all()
         for hid, status in rows:
             bucket = counts.setdefault(
-                hid, {"completed": 0, "not_completed": 0, "skipped": 0}
+                hid,
+                {"completed": 0, "half_done": 0, "not_completed": 0, "skipped": 0},
             )
             if status in bucket:
                 bucket[status] += 1
@@ -80,8 +81,10 @@ def create_habit(payload: HabitIn, db: DbSession):
         target_value=clean["target_value"],
         target_unit=clean["target_unit"],
         schedule_type=clean["schedule_type"],
+        priority=clean["priority"],
     )
     habit.weekday_list = clean["weekdays"]
+    habit.part_list = clean["parts"]
     db.add(habit)
     db.commit()
     db.refresh(habit)
@@ -104,6 +107,8 @@ def update_habit(habit_id: int, payload: HabitPatch, db: DbSession):
         "target_unit": data.get("target_unit", habit.target_unit),
         "schedule_type": data.get("schedule_type", habit.schedule_type),
         "weekdays": data.get("weekdays", habit.weekday_list),
+        "priority": data.get("priority", habit.priority or "medium"),
+        "parts": data.get("parts", habit.part_list),
     }
     try:
         clean = validate_habit_payload(merged, db)
@@ -126,6 +131,8 @@ def update_habit(habit_id: int, payload: HabitPatch, db: DbSession):
     habit.target_unit = clean["target_unit"]
     habit.schedule_type = clean["schedule_type"]
     habit.weekday_list = clean["weekdays"]
+    habit.priority = clean["priority"]
+    habit.part_list = clean["parts"]
 
     db.commit()
     db.refresh(habit)

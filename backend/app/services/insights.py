@@ -112,6 +112,15 @@ def _mk(kind: str, text: str, numbers: dict, severity: str = "info") -> dict:
     return {"kind": kind, "text": text, "numbers": numbers, "severity": severity}
 
 
+def _decided(entry: dict) -> int:
+    """Recorded decisions for an entry: completed + half_done + not_completed.
+
+    A half-done record is a decision that the habit was not completed in full,
+    so it belongs in every "X of Y recorded days" denominator.
+    """
+    return entry["completed"] + entry.get("half_done", 0) + entry["not_completed"]
+
+
 # ----------------------------------------------------------------------
 # Consistency: most / least consistent habits
 # ----------------------------------------------------------------------
@@ -120,8 +129,7 @@ def _consistency_insights(current: dict) -> list[dict]:
     eligible = [
         s
         for s in current["habits"]
-        if s["scheduled"] >= MIN_SCHEDULED_FOR_CLAIM
-        and (s["completed"] + s["not_completed"]) > 0
+        if s["scheduled"] >= MIN_SCHEDULED_FOR_CLAIM and _decided(s) > 0
     ]
     if len(eligible) < 2:
         # Still allow a single-habit statement when it has real data.
@@ -131,12 +139,12 @@ def _consistency_insights(current: dict) -> list[dict]:
                 _mk(
                     "consistency",
                     f"{s['habit']['name']} was completed on {s['completed']} of "
-                    f"{s['completed'] + s['not_completed']} recorded scheduled "
+                    f"{_decided(s)} recorded scheduled "
                     f"day(s) in this period ({s['completion_rate']}%).",
                     {
                         "habit": s["habit"]["name"],
                         "completed": s["completed"],
-                        "decided": s["completed"] + s["not_completed"],
+                        "decided": _decided(s),
                         "rate": s["completion_rate"],
                         "scheduled": s["scheduled"],
                     },
@@ -152,13 +160,13 @@ def _consistency_insights(current: dict) -> list[dict]:
             "consistency",
             f"Most consistent: {best['habit']['name']} at "
             f"{best['completion_rate']}% "
-            f"({best['completed']} of {best['completed'] + best['not_completed']} "
+            f"({best['completed']} of {_decided(best)} "
             f"recorded scheduled days).",
             {
                 "habit": best["habit"]["name"],
                 "rate": best["completion_rate"],
                 "completed": best["completed"],
-                "decided": best["completed"] + best["not_completed"],
+                "decided": _decided(best),
             },
         )
     )
@@ -169,13 +177,13 @@ def _consistency_insights(current: dict) -> list[dict]:
                 f"Needs attention: {worst['habit']['name']} at "
                 f"{worst['completion_rate']}% "
                 f"({worst['completed']} of "
-                f"{worst['completed'] + worst['not_completed']} "
+                f"{_decided(worst)} "
                 f"recorded scheduled days).",
                 {
                     "habit": worst["habit"]["name"],
                     "rate": worst["completion_rate"],
                     "completed": worst["completed"],
-                    "decided": worst["completed"] + worst["not_completed"],
+                    "decided": _decided(worst),
                 },
                 severity="warning",
             )
@@ -213,7 +221,7 @@ def _consistency_insights(current: dict) -> list[dict]:
 # ----------------------------------------------------------------------
 def _weekday_insights(current: dict) -> list[dict]:
     out: list[dict] = []
-    rows = [w for w in current["weekday"] if (w["completed"] + w["not_completed"]) > 0]
+    rows = [w for w in current["weekday"] if _decided(w) > 0]
     if len(rows) < 3:
         return out
     ranked = sorted(rows, key=lambda w: w["rate"], reverse=True)

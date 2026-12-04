@@ -3,10 +3,12 @@
 // ---------------------------------------------------------------------------
 
 export type TrackingType = "boolean" | "count" | "duration" | "quantity";
-export type ScheduleType = "daily" | "weekly" | "custom";
-export type RecordStatus = "completed" | "not_completed" | "skipped";
+export type ScheduleType = "daily" | "weekly";
+export type RecordStatus = "completed" | "half_done" | "not_completed" | "skipped";
 export type GoalStatus = "not_started" | "in_progress" | "completed" | "paused" | "cancelled";
 export type GoalPriority = "low" | "medium" | "high" | "urgent";
+/** Habit importance — same four-level scale as goals/milestones. */
+export type HabitPriority = GoalPriority;
 export type ProgressMode = "manual" | "auto_habits";
 export type ReminderType = "once" | "daily" | "weekly" | "monthly" | "before_deadline";
 export type ReminderStatus = "pending" | "dismissed" | "completed" | "cancelled";
@@ -30,6 +32,10 @@ export interface Habit {
   weekdays: number[];
   schedule_label: string;
   target_label: string;
+  priority: HabitPriority;
+  priority_label: string;
+  /** Optional partitions (e.g. Prayer → Fajr, Dohr, ...). Empty = none. */
+  parts: string[];
   created_at: string | null;
   is_archived: boolean;
   is_demo: boolean;
@@ -42,6 +48,8 @@ export interface HabitRecord {
   status: RecordStatus;
   value: number | null;
   target_value: number | null;
+  /** Partition names completed on this day (partitioned habits only). */
+  parts_done: string[];
   notes: string;
   created_at: string | null;
   updated_at: string | null;
@@ -142,6 +150,7 @@ export interface DashboardStats {
   active_habits: number;
   today_scheduled: number;
   today_completed: number;
+  today_half: number;
   today_remaining: number;
   today_recorded: number;
   completion_rate: number | null;
@@ -299,6 +308,7 @@ export interface HabitSummary {
   habit_id: number;
   scheduled: number;
   completed: number;
+  half_done: number;
   not_completed: number;
   skipped: number;
   not_recorded: number;
@@ -319,6 +329,7 @@ export interface Totals {
   habits: number;
   scheduled: number;
   completed: number;
+  half_done: number;
   not_completed: number;
   skipped: number;
   not_recorded: number;
@@ -348,6 +359,7 @@ export interface CompactPeriodStats {
   end: string;
   scheduled: number;
   completed: number;
+  half_done: number;
   not_completed: number;
   skipped: number;
   not_recorded: number;
@@ -366,13 +378,14 @@ export interface AnalyticsPayload {
   previous_totals: Totals;
   deltas: ReportDeltas;
   habits: HabitSummary[];
-  daily: { date: string; completed: number; not_completed: number; skipped: number; not_recorded: number; rate: number | null }[];
-  weekday: { name: string; completed: number; scheduled: number; rate: number | null }[];
+  daily: { date: string; completed: number; half_done: number; not_completed: number; skipped: number; not_recorded: number; rate: number | null }[];
+  weekday: { name: string; completed: number; half_done?: number; scheduled: number; rate: number | null }[];
   weekly: CompactPeriodStats[];
   monthly: CompactPeriodStats[];
   distribution: {
     name: string;
     completed: number;
+    half_done: number;
     not_completed: number;
     skipped: number;
     not_recorded: number;
@@ -388,6 +401,7 @@ export interface AnalyticsPayload {
 export interface ReportDeltas extends Record<string, number | null> {
   scheduled: number;
   completed: number;
+  half_done: number;
   not_completed: number;
   skipped: number;
   not_recorded: number;
@@ -412,6 +426,9 @@ export interface ReportTrend {
   [key: string]: unknown;
 }
 
+/** The report API returns trends as plain strings. */
+export type ReportTrendLine = string | ReportTrend;
+
 export interface ReportPayload {
   period: Period & { kind: string; display: string };
   previous_period: { start: string; end: string; display: string };
@@ -423,19 +440,20 @@ export interface ReportPayload {
   lowest_habits: ReportHabitBrief[];
   weekdays: { name: string; completed: number; scheduled: number; rate: number | null }[];
   most_active_weekdays: { name: string; rate: number | null; completed: number; scheduled: number }[];
-  trends: ReportTrend[];
+  trends: ReportTrendLine[];
   charts: {
     trend: TrendPoint[];
     distribution: {
       name: string;
       completed: number;
+      half_done: number;
       not_completed: number;
       skipped: number;
       not_recorded: number;
       rate: number | null;
     }[];
     heatmap: HeatmapDay[];
-    weekday: { name: string; completed: number; scheduled: number; rate: number | null }[];
+    weekday: { name: string; completed: number; half_done?: number; scheduled: number; rate: number | null }[];
   };
   generated_at: string;
 }

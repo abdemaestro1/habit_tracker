@@ -123,6 +123,7 @@ export function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => v
 /** Status pill colour mapping shared by tracker / calendar / analytics. */
 export const STATUS_STYLE: Record<string, { bg: string; fg: string; label: string }> = {
   completed: { bg: "var(--success-soft)", fg: "var(--success)", label: "Completed" },
+  half_done: { bg: "var(--info-soft)", fg: "var(--info)", label: "Half done" },
   not_completed: { bg: "var(--danger-soft)", fg: "var(--danger)", label: "Not completed" },
   skipped: { bg: "var(--warning-soft)", fg: "var(--warning)", label: "Skipped" },
   not_recorded: { bg: "var(--surface-3)", fg: "var(--muted)", label: "Not recorded" },

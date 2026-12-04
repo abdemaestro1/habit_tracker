@@ -1,6 +1,7 @@
 """End-to-end browser tests for the new Next.js + FastAPI stack (Playwright).
 
-Covers the four critical paths named in the project spec:
+Covers the critical paths named in the project spec plus the habit
+feature set:
 
   1. Tracker CRUD      — create a habit, record it, change it, verify the
                          record survives a page reload, then delete it.
@@ -9,6 +10,9 @@ Covers the four critical paths named in the project spec:
   3. Reminder tick     — create a due reminder, tick the scheduler, assert a
                          notification appears exactly once (dedup on re-tick).
   4. Calendar view     — the month grid renders with the expected events.
+  5. Habit features    — the modal always opens empty, priority + partitions
+                         persist, cards group by schedule period, and part
+                         chips derive done / half / missed.
 
 Design notes
 ------------
@@ -175,12 +179,9 @@ def test_tracker_crud(page) -> str:
     row.get_by_text("Completed", exact=True).wait_for(timeout=15000)
     check("tracker records completion", True)
 
-    # --- enter an actual value for the count ----------------------------
-    value_box = row.get_by_placeholder("target 5")
-    value_box.wait_for(timeout=15000)
-    value_box.fill("3")
-    value_box.press("Enter")
-    page.wait_for_timeout(1200)
+    # --- "Done" means 100%: it never asks for an amount ------------------
+    check("done offers no amount field",
+          row.locator('input[type="number"]').count() == 0)
 
     # --- it survives a reload (server-side persistence) -----------------
     page.reload()
@@ -188,6 +189,23 @@ def test_tracker_crud(page) -> str:
     row.wait_for(timeout=15000)
     row.get_by_text("Completed", exact=True).wait_for()
     check("record persists across reload", True)
+
+    # --- "half done" asks how much of the target -------------------------
+    row.locator('button[title="Half done"]').click()
+    value_box = row.get_by_placeholder("of 5")
+    value_box.wait_for(timeout=15000)
+    value_box.fill("3")
+    value_box.press("Enter")
+    page.wait_for_timeout(1200)
+    row.get_by_text("Half done", exact=True).wait_for(timeout=15000)
+    check("half done asks for the amount", True)
+
+    _, tracker = http(f"/api/tracker?date={date.today().isoformat()}")
+    mine = [h for h in tracker["habits"] if h["habit"]["name"] == name]
+    rec = mine[0]["record"] if mine else None
+    check("partial amount stored against the half-done status",
+          bool(rec) and rec["status"] == "half_done" and rec["value"] == 3.0,
+          rec and f"{rec['status']} value={rec['value']}")
 
     # --- change the status ----------------------------------------------
     row.locator('button[title="Not completed"]').click()
@@ -220,7 +238,138 @@ def test_tracker_crud(page) -> str:
 
 
 # ---------------------------------------------------------------------------
-# 2. Goal + milestone flow
+# 2. Habit features — modal reset, priority, partitions, grouping
+# ---------------------------------------------------------------------------
+def record_for(tracker: dict, name: str):
+    """The tracker record for habit `name`, or None."""
+    mine = [h for h in tracker["habits"] if h["habit"]["name"] == name]
+    return mine[0]["record"] if mine else None
+
+
+def test_habit_features(page) -> str:
+    name = f"E2E HABIT {TAG}"
+    parts = ("FAJR", "DOHR", "ASR", "MA8REB", "ISHA")
+    today = date.today().isoformat()
+    print(f"\n--- habit features: {name} ---")
+
+    page.goto(f"{WEB}/habits")
+    page.wait_for_load_state("networkidle")
+
+    # --- the modal always opens empty (no stale draft from last time) ---
+    open_modal(page, "+ New habit", "New habit")
+    page.fill("#h-name", "stale draft that must not survive")
+    page.locator('[role="dialog"] button', has_text="Cancel").first.click()
+    page.wait_for_selector('[role="dialog"]', state="detached")
+    open_modal(page, "+ New habit", "New habit")
+    stale = page.locator("#h-name").input_value()
+    check("new habit modal opens empty", stale == "", repr(stale))
+    page.locator('[role="dialog"] button', has_text="Cancel").first.click()
+    page.wait_for_selector('[role="dialog"]', state="detached")
+
+    # --- create with a priority and five partitions ---------------------
+    open_modal(page, "+ New habit", "New habit")
+    fill_checked(page, "#h-name", name)
+    page.select_option("#h-priority", "urgent")
+    for i, part in enumerate(parts, start=1):
+        page.get_by_role("button", name="+ Add part").click()
+        page.locator(f'[aria-label="Part {i}"]').fill(part)
+    page.locator('[role="dialog"] button[type="submit"]').click()
+    close_modal_or_explain(page, "create habit")
+    page.get_by_role("heading", name=name).wait_for(timeout=15000)
+    check("habit with priority + partitions created", True)
+
+    _, habits = http("/api/habits")
+    mine = [h for h in habits["habits"] if h["name"] == name]
+    check("priority persisted", bool(mine) and mine[0]["priority"] == "urgent",
+          mine and mine[0].get("priority"))
+    check("partitions persisted", bool(mine) and mine[0]["parts"] == list(parts),
+          mine and mine[0].get("parts"))
+
+    # --- card shows the badge + chips, grouped under "Every day" ---------
+    card = card_with(page, name, "Edit")
+    check("priority badge on the card",
+          card.get_by_text("Urgent", exact=True).count() > 0)
+    check("partition chips on the card",
+          card.get_by_text("FAJR", exact=True).count() > 0)
+    check("cards grouped by schedule period",
+          page.get_by_role("heading", name="Every day").count() > 0)
+
+    # --- editing prefills, and the next "new" is still empty -------------
+    card.get_by_role("button", name="Edit").click()
+    page.wait_for_selector('[role="dialog"][aria-label="Edit habit"]')
+    check("edit modal prefills the name",
+          page.locator("#h-name").input_value() == name)
+    check("edit modal prefills the priority",
+          page.locator("#h-priority").input_value() == "urgent")
+    page.locator('[role="dialog"] button', has_text="Cancel").first.click()
+    page.wait_for_selector('[role="dialog"]', state="detached")
+    open_modal(page, "+ New habit", "New habit")
+    check("new habit modal empty after editing",
+          page.locator("#h-name").input_value() == "")
+    page.locator('[role="dialog"] button', has_text="Cancel").first.click()
+    page.wait_for_selector('[role="dialog"]', state="detached")
+
+    # --- parts derive done / half / missed ------------------------------
+    page.goto(f"{WEB}/tracker")
+    row = tracker_row(page, name)
+    row.wait_for(timeout=15000)
+    check("half-done button hidden for partitioned habits",
+          row.locator('button[title="Half done"]').count() == 0)
+
+    row.locator('button[title="Not done: FAJR"]').click()
+    row.locator('button[title="Done: FAJR"]').wait_for(timeout=15000)
+    page.wait_for_timeout(900)
+    _, tracker = http(f"/api/tracker?date={today}")
+    rec = record_for(tracker, name)
+    check("one of five parts -> half done at 20%",
+          bool(rec) and rec["status"] == "half_done" and rec["value"] == 20.0,
+          rec and f"{rec['status']} value={rec['value']}")
+
+    for part in parts[1:]:
+        row.locator(f'button[title="Not done: {part}"]').click()
+        row.locator(f'button[title="Done: {part}"]').wait_for(timeout=15000)
+    page.wait_for_timeout(900)
+    _, tracker = http(f"/api/tracker?date={today}")
+    rec = record_for(tracker, name)
+    check("all five parts -> completed at 100%",
+          bool(rec) and rec["status"] == "completed" and rec["value"] == 100.0,
+          rec and f"{rec['status']} value={rec['value']}")
+
+    for part in parts:
+        row.locator(f'button[title="Done: {part}"]').click()
+        row.locator(f'button[title="Not done: {part}"]').wait_for(timeout=15000)
+    page.wait_for_timeout(900)
+    _, tracker = http(f"/api/tracker?date={today}")
+    rec = record_for(tracker, name)
+    check("no parts -> not completed",
+          bool(rec) and rec["status"] == "not_completed",
+          rec and rec["status"])
+
+    # --- the Done button fills in every part ----------------------------
+    row.locator('button[title="Completed"]').click()
+    row.get_by_text("Completed", exact=True).wait_for(timeout=15000)
+    page.wait_for_timeout(900)
+    _, tracker = http(f"/api/tracker?date={today}")
+    rec = record_for(tracker, name)
+    check("Done ticks every partition",
+          bool(rec) and rec["status"] == "completed"
+          and rec["parts_done"] == list(parts),
+          rec and f"{rec['status']} parts={rec['parts_done']}")
+
+    # --- cleanup: delete the habit (cascades its record) ----------------
+    page.goto(f"{WEB}/habits")
+    card = card_with(page, name, "Delete")
+    card.get_by_role("button", name="Delete", exact=True).click()
+    confirm_delete(page)
+    page.wait_for_selector(f'h3:text-is("{name}")', state="detached", timeout=15000)
+    _, after = http("/api/habits")
+    check("habit features cleanup complete",
+          all(h["name"] != name for h in after["habits"]))
+    return name
+
+
+# ---------------------------------------------------------------------------
+# 3. Goal + milestone flow
 # ---------------------------------------------------------------------------
 def test_goal_milestones(page) -> str:
     title = f"E2E Goal {TAG}"
@@ -292,7 +441,7 @@ def test_goal_milestones(page) -> str:
 
 
 # ---------------------------------------------------------------------------
-# 3. Reminder tick
+# 4. Reminder tick
 # ---------------------------------------------------------------------------
 def test_reminder_tick(page) -> str:
     title = f"E2E Reminder {TAG}"
@@ -350,7 +499,7 @@ def test_reminder_tick(page) -> str:
 
 
 # ---------------------------------------------------------------------------
-# 4. Calendar view
+# 5. Calendar view
 # ---------------------------------------------------------------------------
 def test_calendar(page) -> str:
     print("\n--- calendar view ---")
@@ -417,6 +566,7 @@ def main() -> int:
 
         try:
             test_tracker_crud(page)
+            test_habit_features(page)
             test_goal_milestones(page)
             test_reminder_tick(page)
             test_calendar(page)

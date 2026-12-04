@@ -254,7 +254,11 @@ export default function DashboardPage() {
           <Stat
             label="Today"
             value={`${s.today_completed}/${s.today_scheduled}`}
-            hint={s.today_remaining > 0 ? `${s.today_remaining} remaining` : "all done"}
+            hint={
+              s.today_remaining > 0
+                ? `${s.today_remaining} remaining${s.today_half > 0 ? ` · ${s.today_half} half done` : ""}`
+                : "all done"
+            }
             tone={s.today_scheduled > 0 && s.today_completed === s.today_scheduled ? "success" : "brand"}
           />
           <Stat label="Completion" value={fmtPct(s.completion_rate)} hint="all-time, scheduled days" />
@@ -483,9 +487,11 @@ export default function DashboardPage() {
                       background:
                         r.status === "completed"
                           ? "var(--success)"
-                          : r.status === "not_completed"
-                            ? "var(--danger)"
-                            : "var(--warning)",
+                          : r.status === "half_done"
+                            ? "var(--info)"
+                            : r.status === "not_completed"
+                              ? "var(--danger)"
+                              : "var(--warning)",
                     }}
                   />
                   <span className="truncate font-medium">{r.habit_name}</span>

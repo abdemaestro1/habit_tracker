@@ -3,6 +3,7 @@
 Event categories (spec section 7):
   habit_scheduled  — a habit is expected on that date (NOT a completion)
   habit_completed  — the habit was recorded completed on that date
+  habit_half       — recorded half_done (partial progress) on that date
   habit_missed     — recorded not_completed on that date
   habit_skipped    — explicitly skipped
   goal_deadline    — goal deadline date
@@ -36,6 +37,7 @@ MAX_DAYS = 400
 EVENT_TYPES = [
     "habit_scheduled",
     "habit_completed",
+    "habit_half",
     "habit_missed",
     "habit_skipped",
     "goal_deadline",
@@ -85,7 +87,8 @@ def calendar_events(
         habits = [h for h in habits if h.category_id == category_id]
 
     if habits and (wanted_types & {
-        "habit_scheduled", "habit_completed", "habit_missed", "habit_skipped"
+        "habit_scheduled", "habit_completed", "habit_half",
+        "habit_missed", "habit_skipped"
     }):
         records = list(
             db.scalars(
@@ -131,6 +134,21 @@ def calendar_events(
                                     "recorded": True,
                                     "value": rec.value,
                                     "color": "completed",
+                                }
+                            )
+                    elif rec.status == "half_done":
+                        if "habit_half" in wanted_types:
+                            events.append(
+                                {
+                                    "id": f"hh:{habit.id}:{day.isoformat()}",
+                                    "type": "habit_half",
+                                    "title": f"{habit.name} (half done)",
+                                    "date": day.isoformat(),
+                                    "habit_id": habit.id,
+                                    "category": habit.category_name,
+                                    "recorded": True,
+                                    "value": rec.value,
+                                    "color": "half",
                                 }
                             )
                     elif rec.status == "not_completed":

@@ -80,10 +80,11 @@ export default function AnalyticsPage() {
       />
 
       {/* ---- Headline numbers ---- */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-7">
         {[
-          { label: "Completion", value: fmtPct(t.completion_rate), delta: a.deltas.completion_rate, hint: "skipped excluded" },
+          { label: "Completion", value: fmtPct(t.completion_rate), delta: a.deltas.completion_rate, hint: "half-done counts against" },
           { label: "Completed", value: fmtNum(t.completed), delta: a.deltas.completed },
+          { label: "Half done", value: fmtNum(t.half_done), delta: a.deltas.half_done, hint: "recorded, not completed" },
           { label: "Missed", value: fmtNum(t.not_completed), delta: a.deltas.not_completed, invert: true },
           { label: "Skipped", value: fmtNum(t.skipped), delta: a.deltas.skipped },
           { label: "Unrecorded", value: fmtNum(t.not_recorded), delta: a.deltas.not_recorded, invert: true, hint: "never auto-failed" },
@@ -163,6 +164,7 @@ export default function AnalyticsPage() {
                   <tr style={{ color: "var(--muted)" }}>
                     <th className="pb-2 text-left font-semibold">Habit</th>
                     <th className="pb-2 text-right font-semibold">Done</th>
+                    <th className="pb-2 text-right font-semibold">Half</th>
                     <th className="pb-2 text-right font-semibold">Missed</th>
                     <th className="pb-2 text-right font-semibold">Skipped</th>
                     <th className="pb-2 text-right font-semibold">Unrec.</th>
@@ -191,6 +193,12 @@ export default function AnalyticsPage() {
                         )}
                       </td>
                       <td className="py-2 text-right font-bold" style={{ color: "var(--success)" }}>{h.completed}</td>
+                      <td
+                        className="py-2 text-right"
+                        style={{ color: h.half_done > 0 ? "var(--info)" : "var(--faint)" }}
+                      >
+                        {h.half_done}
+                      </td>
                       <td className="py-2 text-right" style={{ color: h.not_completed > 0 ? "var(--danger)" : "var(--faint)" }}>
                         {h.not_completed}
                       </td>
@@ -269,11 +277,13 @@ export default function AnalyticsPage() {
                       background:
                         d.status === "completed"
                           ? "var(--success)"
-                          : d.status === "not_completed"
-                            ? "var(--danger)"
-                            : d.status === "skipped"
-                              ? "var(--warning)"
-                              : "var(--surface-3)",
+                          : d.status === "half_done"
+                            ? "var(--info)"
+                            : d.status === "not_completed"
+                              ? "var(--danger)"
+                              : d.status === "skipped"
+                                ? "var(--warning)"
+                                : "var(--surface-3)",
                       outline: "1px solid var(--line)",
                       outlineOffset: "-1px",
                     }}
@@ -281,7 +291,7 @@ export default function AnalyticsPage() {
                 ))}
               </div>
               <div className="mt-1.5 text-[0.65rem]" style={{ color: "var(--faint)" }}>
-                last {Math.min(60, selected.daily.length)} days · green = done, red = missed, amber = skipped, grey = unrecorded
+                last {Math.min(60, selected.daily.length)} days · green = done, blue = half, red = missed, amber = skipped, grey = unrecorded
               </div>
             </div>
             <div className="text-xs" style={{ color: "var(--muted)" }}>
@@ -289,6 +299,7 @@ export default function AnalyticsPage() {
               <ul className="space-y-0.5">
                 <li>Scheduled: <b>{selected.scheduled}</b></li>
                 <li>Completed: <b style={{ color: "var(--success)" }}>{selected.completed}</b></li>
+                <li>Half done: <b style={{ color: "var(--info)" }}>{selected.half_done}</b></li>
                 <li>Not completed: <b style={{ color: "var(--danger)" }}>{selected.not_completed}</b></li>
                 <li>Skipped: <b>{selected.skipped}</b></li>
                 <li>Not recorded: <b>{selected.not_recorded}</b></li>
