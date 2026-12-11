@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useNotifications } from "@/lib/queries";
 import { useTheme } from "@/lib/theme";
 
@@ -33,6 +33,7 @@ const NAV: NavItem[] = [
   { href: "/calendar", label: "Calendar", icon: ICON("M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2z") },
   { href: "/habits", label: "Habits", icon: ICON("M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3 2") },
   { href: "/goals", label: "Goals", icon: ICON("M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z") },
+  { href: "/milestones", label: "Milestones", icon: ICON("M5 21V3h11l-3 4 3 4H5") },
   { href: "/analytics", label: "Analytics", icon: ICON("M3 3v18h18M7 15l4-5 3 3 5-7") },
   { href: "/insights", label: "Insights", icon: ICON("M9 18h6M10 22h4M12 2a7 7 0 00-4 12.7V17h8v-2.3A7 7 0 0012 2z") },
   { href: "/reports", label: "Reports", icon: ICON("M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8zM14 2v6h6M9 13h6M9 17h6") },
@@ -55,25 +56,28 @@ function ThemeToggle() {
   );
 }
 
+function UnreadBadge({ unread }: { unread: number }) {
+  if (unread <= 0) return null;
+  return (
+    <span
+      className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[0.68rem] font-bold"
+      style={{ background: "var(--danger)", color: "var(--on-accent)" }}
+    >
+      {unread > 99 ? "99+" : unread}
+    </span>
+  );
+}
+
 export default function Sidebar() {
   const pathname = usePathname();
   const { data } = useNotifications();
   const unread = data?.unread ?? 0;
-  const [mobileOpen, setMobileOpen] = useState(false);
-
-  // Close the drawer when the route changes. Adjusting state during render is
-  // the React-recommended pattern here (avoids an effect + cascading render).
-  const [prevPathname, setPrevPathname] = useState(pathname);
-  if (prevPathname !== pathname) {
-    setPrevPathname(pathname);
-    if (mobileOpen) setMobileOpen(false);
-  }
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
 
   const nav = (
-    <nav className="flex flex-col gap-0.5 px-2.5 py-3">
+    <nav className="flex flex-col gap-0.5 px-2.5 py-3" aria-label="Main">
       {NAV.map((item) => {
         const active = isActive(item.href);
         return (
@@ -85,14 +89,7 @@ export default function Sidebar() {
           >
             {item.icon}
             <span>{item.label}</span>
-            {item.href === "/notifications" && unread > 0 && (
-              <span
-                className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[0.68rem] font-bold"
-                style={{ background: "var(--danger)", color: "var(--on-accent)" }}
-              >
-                {unread > 99 ? "99+" : unread}
-              </span>
-            )}
+            {item.href === "/notifications" && <UnreadBadge unread={unread} />}
           </Link>
         );
       })}
@@ -101,52 +98,42 @@ export default function Sidebar() {
 
   return (
     <>
-      {/* Mobile top bar */}
+      {/* ------------------------------------------------------------------
+          Narrow screens: a sticky top bar carrying EVERY page, so shrinking
+          the window never hides the navigation behind a drawer.
+      ------------------------------------------------------------------ */}
       <header
-        className="sticky top-0 z-40 flex items-center gap-3 border-b px-4 py-3 lg:hidden"
-        style={{
-          background: "var(--sidebar)",
-          borderColor: "var(--line)",
-        }}
+        className="sticky top-0 z-40 border-b lg:hidden"
+        style={{ background: "var(--sidebar)", borderColor: "var(--line)" }}
       >
-        <button
-          onClick={() => setMobileOpen(true)}
-          aria-label="Open navigation"
-          className="btn btn-ghost btn-sm !px-2.5"
-        >
-          ☰
-        </button>
-        <span className="brand-mark size-6 rounded-md text-[0.7rem] font-black">A</span>
-        <span className="text-sm font-bold tracking-tight">ActionLog</span>
-        <span className="ml-auto">
-          <ThemeToggle />
-        </span>
-      </header>
-
-      {/* Mobile drawer */}
-      {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden">
-          <div
-            className="absolute inset-0 bg-black/50 backdrop-blur-[2px]"
-            onClick={() => setMobileOpen(false)}
-          />
-          <div
-            className="absolute inset-y-0 left-0 w-64 border-r shadow-2xl"
-            style={{ background: "var(--sidebar)", borderColor: "var(--line)" }}
-          >
-            <div className="flex items-center justify-between px-4 py-3.5 border-b" style={{ borderColor: "var(--line)" }}>
-              <span className="flex items-center gap-2">
-                <span className="brand-mark size-6 rounded-md text-[0.7rem] font-black">A</span>
-                <span className="text-sm font-bold">ActionLog</span>
-              </span>
-              <button onClick={() => setMobileOpen(false)} aria-label="Close navigation" className="btn btn-ghost btn-sm !px-2.5">
-                ✕
-              </button>
-            </div>
-            {nav}
-          </div>
+        <div className="flex items-center gap-2.5 px-4 pt-2.5">
+          <span className="brand-mark size-6 rounded-md text-[0.7rem] font-black">A</span>
+          <span className="text-sm font-bold tracking-tight">ActionLog</span>
+          <span className="text-[0.66rem]" style={{ color: "var(--faint)" }}>
+            habit tracker
+          </span>
+          <span className="ml-auto">
+            <ThemeToggle />
+          </span>
         </div>
-      )}
+        <nav className="no-scrollbar flex gap-1 overflow-x-auto px-3 pt-1.5 pb-2.5" aria-label="Pages">
+          {NAV.map((item) => {
+            const active = isActive(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                className={`nav-pill ${active ? "active" : ""}`}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+                {item.href === "/notifications" && <UnreadBadge unread={unread} />}
+              </Link>
+            );
+          })}
+        </nav>
+      </header>
 
       {/* Desktop sidebar */}
       <aside

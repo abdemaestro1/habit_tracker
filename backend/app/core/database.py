@@ -15,7 +15,8 @@ class Base(DeclarativeBase):
 engine = create_engine(
     settings.database_url,
     pool_pre_ping=True,
-    # SQLite is only used by the test suite (in-memory / temp file).
+    # SQLite (the default) needs check_same_thread=False because FastAPI
+    # hands the session to a threadpool worker.
     connect_args={"check_same_thread": False}
     if settings.database_url.startswith("sqlite")
     else {},

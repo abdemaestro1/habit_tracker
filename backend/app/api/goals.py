@@ -11,7 +11,7 @@ from app.api.deps import DbSession, api_error
 from app.models.goal import Goal, GoalHabit
 from app.models.habit import Habit
 from app.models.milestone import Milestone
-from app.schemas.goals import GoalIn, GoalProgressIn, ReorderIn
+from app.schemas.goals import GoalIn, GoalProgressIn, GoalStatusIn, ReorderIn
 from app.services import goal_progress
 
 router = APIRouter(prefix="/api", tags=["goals"])
@@ -89,18 +89,35 @@ def update_goal(goal_id: int, payload: GoalIn, db: DbSession):
         _set_habit_links(db, goal, habit_ids)
 
     # Completing a goal requires all milestones done (spec: never auto-complete).
-    if goal.status == "completed":
-        milestones = list(
-            db.scalars(select(Milestone).where(Milestone.goal_id == goal.id))
+    if goal.status == "completed" and not _milestones_done(db, goal):
+        raise api_error(
+            "This goal still has open milestones. Complete them first "
+            "(or set the status back)."
         )
-        if milestones and not all(m.is_completed for m in milestones):
-            raise api_error(
-                "This goal still has open milestones. Complete them first "
-                "(or set the status back)."
-            )
 
     db.commit()
     db.refresh(goal)
+    return {"goal": goal_progress.attach_progress(db, goal)}
+
+
+@router.post("/goals/{goal_id}/status")
+def set_goal_status(goal_id: int, payload: GoalStatusIn, db: DbSession):
+    """Explicit status change — the only thing that ever completes a goal.
+
+    The card's status pill and the edit modal both land here. Progress alone
+    never completes a goal, so `completed` carries the same milestone rule as
+    `update_goal`; every other status is a free choice (pause, cancel, …).
+    """
+    goal = _goal_or_404(db, goal_id)
+    if payload.status == "completed" and not _milestones_done(db, goal):
+        raise api_error(
+            "This goal still has open milestones. Complete them first "
+            "(or pick another status)."
+        )
+    if goal.status != payload.status:
+        goal.status = payload.status
+        db.commit()
+        db.refresh(goal)
     return {"goal": goal_progress.attach_progress(db, goal)}
 
 
@@ -203,6 +220,14 @@ _GOAL_FIELDS = {
     "status",
     "notes",
 }
+
+
+def _milestones_done(db: DbSession, goal: Goal) -> bool:
+    """True when a goal has no milestones or every milestone is completed."""
+    milestones = list(
+        db.scalars(select(Milestone).where(Milestone.goal_id == goal.id))
+    )
+    return all(m.is_completed for m in milestones)
 
 
 def _set_habit_links(db: DbSession, goal: Goal, habit_ids: list[int]) -> None:

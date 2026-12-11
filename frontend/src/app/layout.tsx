@@ -26,7 +26,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="min-h-screen">
         <Providers>
-          <div className="flex min-h-screen">
+          {/* flex-col on narrow screens so the sticky mobile top bar sits
+              ABOVE the page instead of being squeezed beside it; lg restores
+              the side-by-side sidebar layout. */}
+          <div className="flex min-h-screen flex-col lg:flex-row">
             <Sidebar />
             <main className="min-w-0 flex-1">
               <div className="mx-auto w-full max-w-7xl px-4 py-5 sm:px-6 lg:px-8 lg:py-7">

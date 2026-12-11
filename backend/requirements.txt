@@ -2,10 +2,14 @@ fastapi>=0.115,<1.0
 uvicorn[standard]>=0.34
 sqlalchemy>=2.0,<3.0
 alembic>=1.14
-psycopg[binary]>=3.2
 pydantic>=2.10
 pydantic-settings>=2.7
 apscheduler>=3.11,<4.0
+
+# Optional: only needed to read a pre-existing PostgreSQL database during the
+# one-time `scripts/migrate_postgres_to_sqlite.py` cutover. Safe to remove
+# once your data lives in SQLite.
+psycopg[binary]>=3.2
 
 # testing
 pytest>=8.0

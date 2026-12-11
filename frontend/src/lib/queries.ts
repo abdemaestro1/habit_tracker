@@ -19,11 +19,13 @@ import type {
   Dashboard,
   DeadlinesPayload,
   Goal,
+  GoalStatus,
   Habit,
   HabitRecord,
   HabitSummary,
   InsightsPayload,
   Milestone,
+  MilestonesPayload,
   Notification,
   Reminder,
   ReportPayload,
@@ -40,6 +42,8 @@ export const qk = {
   goals: (includeArchived: boolean) => ["goals", includeArchived] as const,
   goalHistory: (id: number) => ["goals", id, "history"] as const,
   milestones: (goalId: number) => ["goals", goalId, "milestones"] as const,
+  allMilestones: (includeArchived: boolean) =>
+    ["milestones", "all", includeArchived] as const,
   stats: (period: string, start?: string, end?: string) =>
     ["stats", period, start ?? "", end ?? ""] as const,
   habitStats: (id: number, period: string) => ["habit-stats", id, period] as const,
@@ -224,6 +228,17 @@ export function useMilestones(goalId: number) {
   });
 }
 
+/** Every milestone across every goal — powers the /milestones page. */
+export function useAllMilestones(includeArchived = false) {
+  return useQuery<MilestonesPayload, Error>({
+    queryKey: qk.allMilestones(includeArchived),
+    queryFn: () =>
+      api.get<MilestonesPayload>("/api/milestones", {
+        include_archived: includeArchived,
+      }),
+  });
+}
+
 function useInvalidateGoals() {
   const qc = useQueryClient();
   return () => {
@@ -258,6 +273,15 @@ export function useSetGoalProgress() {
   });
 }
 
+/** Explicit status change (Completed still requires every milestone done). */
+export function useSetGoalStatus() {
+  const invalidate = useInvalidateGoals();
+  return useMutation<{ goal: Goal }, Error, { id: number; status: GoalStatus }>({
+    mutationFn: ({ id, status }) => api.post(`/api/goals/${id}/status`, { status }),
+    onSuccess: invalidate,
+  });
+}
+
 export function useArchiveGoal() {
   const invalidate = useInvalidateGoals();
   return useMutation<{ goal: Goal }, Error, { id: number; archived: boolean }>({
@@ -281,6 +305,7 @@ export function useDeleteGoal() {
         queryKey: ["goals"],
         predicate: (q) => !q.queryKey.includes(id),
       });
+      void qc.invalidateQueries({ queryKey: ["milestones"] });
       void qc.invalidateQueries({ queryKey: qk.dashboard });
       void qc.invalidateQueries({ queryKey: ["calendar"] });
       void qc.invalidateQueries({ queryKey: ["insights"] });
@@ -299,6 +324,7 @@ export function useCreateMilestone() {
       api.post(`/api/goals/${goalId}/milestones`, payload),
     onSuccess: (_data, { goalId }) => {
       void qc.invalidateQueries({ queryKey: qk.milestones(goalId) });
+      void qc.invalidateQueries({ queryKey: ["milestones"] });
       void qc.invalidateQueries({ queryKey: ["goals"] });
       void qc.invalidateQueries({ queryKey: qk.dashboard });
     },
@@ -318,6 +344,7 @@ export function useToggleMilestone() {
       }),
     onSuccess: (_data, { goalId }) => {
       void qc.invalidateQueries({ queryKey: qk.milestones(goalId) });
+      void qc.invalidateQueries({ queryKey: ["milestones"] });
       void qc.invalidateQueries({ queryKey: ["goals"] });
       void qc.invalidateQueries({ queryKey: qk.dashboard });
     },
@@ -331,6 +358,7 @@ export function useDeleteMilestone() {
       api.del(`/api/goals/${goalId}/milestones/${milestoneId}`, { confirm: true }),
     onSuccess: (_data, { goalId }) => {
       void qc.invalidateQueries({ queryKey: qk.milestones(goalId) });
+      void qc.invalidateQueries({ queryKey: ["milestones"] });
       void qc.invalidateQueries({ queryKey: ["goals"] });
     },
   });
@@ -347,6 +375,7 @@ export function useReorderMilestones() {
       api.post(`/api/goals/${goalId}/milestones/reorder`, { ordered_ids: orderedIds }),
     onSuccess: (_data, { goalId }) => {
       void qc.invalidateQueries({ queryKey: qk.milestones(goalId) });
+      void qc.invalidateQueries({ queryKey: ["milestones"] });
     },
   });
 }
@@ -383,6 +412,10 @@ export function useCalendar(start: string, end: string, enabled = true) {
     queryKey: qk.calendar(start, end),
     queryFn: () => api.get<CalendarPayload>("/api/calendar", { start, end }),
     enabled: enabled && Boolean(start && end),
+    // Keep the previous range's events on screen while the next one loads —
+    // without this the calendar unmounts (spinner) on every pan, which both
+    // flashes and loses the events the user is looking at.
+    placeholderData: (prev) => prev,
   });
 }
 

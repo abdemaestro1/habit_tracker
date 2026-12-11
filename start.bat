@@ -7,37 +7,26 @@ echo  ActionLog - starting the full stack
 echo  ===================================
 echo.
 
-REM --- 1) PostgreSQL (Docker) ---------------------------------------------
-docker ps >nul 2>&1
-if errorlevel 1 (
-  echo  [1/3] Docker is not running. Start Docker Desktop, then run this again.
-  pause
-  exit /b 1
+REM --- 1) Backend API (port 8000) -----------------------------------------
+REM  Data lives in backend\actionlog.db (SQLite) - no database server needed.
+if not exist "%~dp0backend\actionlog.db" (
+  echo  [1/2] First run: creating backend\actionlog.db ...
 )
-docker ps --format "{{.Names}}" | findstr /C:"actionlog-postgres" >nul
-if errorlevel 1 (
-  echo  [1/3] Starting PostgreSQL container...
-  docker compose up -d >nul
-) else (
-  echo  [1/3] PostgreSQL already running.
-)
-
-REM --- 2) Backend API (port 8000) -----------------------------------------
 curl -s -o nul http://127.0.0.1:8000/api/health
 if errorlevel 1 (
-  echo  [2/3] Starting API on http://127.0.0.1:8000 ...
+  echo  [1/2] Starting API on http://127.0.0.1:8000 ...
   start "ActionLog API" cmd /k "cd /d "%~dp0backend" && "%~dp0.venv\Scripts\python.exe" -m uvicorn app.main:app --host 127.0.0.1 --port 8000"
 ) else (
-  echo  [2/3] API already running.
+  echo  [1/2] API already running.
 )
 
-REM --- 3) Web app (port 3000) ---------------------------------------------
+REM --- 2) Web app (port 3000) ---------------------------------------------
 curl -s -o nul http://localhost:3000/
 if errorlevel 1 (
-  echo  [3/3] Starting web app on http://localhost:3000 ...
+  echo  [2/2] Starting web app on http://localhost:3000 ...
   start "ActionLog web" cmd /k "cd /d "%~dp0frontend" && npm run dev"
 ) else (
-  echo  [3/3] Web app already running.
+  echo  [2/2] Web app already running.
 )
 
 REM --- Warn if the OLD Flask app (port 5000) is also running ----------------

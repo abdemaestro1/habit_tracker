@@ -57,6 +57,22 @@ class GoalProgressIn(BaseModel):
     progress: float = Field(ge=0, le=100)
 
 
+class GoalStatusIn(BaseModel):
+    """In-place status change from the goal card / edit modal."""
+
+    status: str
+
+    @field_validator("status")
+    @classmethod
+    def _status(cls, v: str) -> str:
+        v = (v or "").strip()
+        if v not in GOAL_STATUSES:
+            raise ValueError(
+                f"Unknown status. Use one of: {', '.join(GOAL_STATUSES)}."
+            )
+        return v
+
+
 class MilestoneIn(BaseModel):
     title: str = Field(min_length=1, max_length=120)
     description: str = ""

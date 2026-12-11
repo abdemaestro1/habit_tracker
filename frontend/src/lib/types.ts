@@ -79,6 +79,29 @@ export interface GoalMilestoneStats {
   next: Milestone | null;
 }
 
+/** A milestone as returned by GET /api/milestones (goal context attached). */
+export interface MilestoneWithGoal extends Milestone {
+  goal_title: string;
+  goal_status: GoalStatus;
+  goal_status_label: string;
+  goal_deadline: string | null;
+  goal_is_archived: boolean;
+}
+
+export interface MilestonesSummary {
+  total: number;
+  completed: number;
+  open: number;
+  overdue: number;
+  due_soon: number;
+  goals: number;
+}
+
+export interface MilestonesPayload {
+  summary: MilestonesSummary;
+  milestones: MilestoneWithGoal[];
+}
+
 export interface Goal {
   id: number;
   title: string;
@@ -478,6 +501,17 @@ export interface CalendarEvent {
   entity_type?: string | null;
   entity_id?: number | null;
   color?: string | null;
+  // Optional context the API attaches per event type — used by the calendar's
+  // detail / day-summary modals.
+  habit_id?: number;
+  category?: string | null;
+  recorded?: boolean;
+  value?: number | null;
+  goal_id?: number;
+  goal_title?: string;
+  milestone_id?: number;
+  reminder_id?: number;
+  overdue?: boolean;
 }
 
 export interface CalendarPayload {
@@ -485,6 +519,7 @@ export interface CalendarPayload {
   end: string;
   events: CalendarEvent[];
   event_types: string[];
+  counts?: Record<string, number>;
 }
 
 export interface Insight {

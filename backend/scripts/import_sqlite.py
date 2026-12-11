@@ -19,7 +19,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import sys
 from datetime import date, datetime
 from pathlib import Path
@@ -236,13 +235,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--source",
         type=Path,
-        default=Path(__file__).resolve().parent.parent / "actionlog.db",
+        default=Path(__file__).resolve().parents[2] / "actionlog.db",
         help="Path to the legacy SQLite database (opened read-only).",
     )
     parser.add_argument(
         "--database-url",
-        default=os.environ.get("ACTIONLOG_DATABASE_URL", ""),
-        help="Target SQLAlchemy URL (default: ACTIONLOG_DATABASE_URL).",
+        default=None,
+        help="Target SQLAlchemy URL (default: the app's configured database).",
     )
     parser.add_argument(
         "--skip-verify",
@@ -252,8 +251,20 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if not args.database_url:
-        print("ERROR: no target database URL given.", file=sys.stderr)
-        return 2
+        # Default to the database the app itself uses (ACTIONLOG_DATABASE_URL
+        # or the built-in SQLite file), so no env var is required.
+        from app.core.config import settings
+
+        args.database_url = settings.database_url
+    if args.database_url.startswith("sqlite"):
+        target_path = Path(args.database_url.split("///")[-1]).resolve()
+        if target_path == args.source.resolve():
+            print(
+                "ERROR: source and target are the same file "
+                f"({target_path}).",
+                file=sys.stderr,
+            )
+            return 2
 
     print(f"Reading source (read-only): {args.source}")
     data = read_sqlite(args.source)

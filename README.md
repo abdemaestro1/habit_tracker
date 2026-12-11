@@ -6,8 +6,9 @@
 
 ActionLog helps you understand your behaviour objectively through recorded actions and historical data: define habits, record them every day, monitor consistency, visualise trends, compare periods, and generate factual reports.
 
-- **100% local** — your data lives in a local PostgreSQL database on your machine.
+- **100% local** — your data lives in a single SQLite file (`backend/actionlog.db`) on your machine.
 - **No account, no cloud, no ads, no analytics, no AI APIs.**
+- **No Docker, no database server** — install Python and Node and you are running.
 - Every number shown in the UI is computed from your own records.
 
 ---
@@ -17,10 +18,11 @@ ActionLog helps you understand your behaviour objectively through recorded actio
 | Page | What it does |
 |---|---|
 | **Dashboard** | Active habits, today's progress, completion rate, time invested, consistency streak, weekly overview, 30-day completion trend, 16-week calendar heatmap, recent activity. |
-| **Daily Tracker** | Pick any date and record every habit: completed / half done / not completed / skipped, actual values, notes. Saves immediately (no page reload), with per-habit history dots for quick editing of previous days. |
+| **Daily Tracker** | Pick any date and record every habit: completed / half done / not completed / skipped, actual values, notes. Saves immediately (no page reload), with per-habit history dots for quick editing of previous days. Each row shows the habit's description; `←` / `→` step a day, `T` returns to today, and a fully-completed day earns a confetti burst. |
 | **Habits** | Create, edit, archive and delete habits. Four tracking types, custom categories, every-day or selected-weekday schedules, a priority (low → urgent) and optional **partitions** (e.g. PRAY → FAJR / DOHR / ASR / MA8REB / ISHA). Cards are grouped by how often they run. |
-| **Calendar** | Month grid plotting scheduled / completed / half done / missed / skipped habits, goals, milestones and reminders, with a date-range filter. |
-| **Goals** | Long-term outcomes with milestones and manual or habit-computed progress. **Progress never auto-completes a goal** — reaching 100 % or finishing every milestone never closes it; only an explicit status change does. |
+| **Calendar** | Advanced month / week / day / list grid plotting scheduled / completed / half done / missed / skipped habits, goals, milestones and reminders, with a date-range filter, click-through detail, week numbers and a jump-to-date picker. |
+| **Goals** | Long-term outcomes with milestones and manual or habit-computed progress. **Progress never auto-completes a goal** — reaching 100 % or finishing every milestone never closes it; only an explicit status change does. Every card carries an in-place status control (Not started / In progress / Completed / Paused / Cancelled). |
+| **Milestones** | Every milestone of every goal on one screen, grouped by goal with per-goal progress bars, status/sort/search filters and one-click tick-off. |
 | **Analytics** | Today / last 7 days / this week / … / custom range. Seven interactive charts plus a per-habit performance table. |
 | **Reports** | Factual report for a period: headline numbers, best & weakest habits, most active weekdays, previous-period comparison, observable trends, charts. Print / Save-as-PDF, CSV export, JSON backup. |
 | **Notifications & Reminders** | One-time / daily / weekly / monthly reminders with a due-tick scheduler, snooze/dismiss/complete actions, and a notification feed. |
@@ -56,8 +58,8 @@ the streak, and never toward the completion-rate numerator.
 |---|---|
 | Frontend | **Next.js 16** (App Router, React 19, TanStack Query, Tailwind + FullCalendar) |
 | Backend API | **FastAPI** (Python 3.11, SQLAlchemy 2, Pydantic) |
-| Database | **PostgreSQL 16** (via `docker-compose`, `actionlog-postgres` on `:5432`) |
-| Migrations | **Alembic** (initial revision mirrors the legacy SQLite DDL) |
+| Database | **SQLite** (single file, `backend/actionlog.db` — created automatically on first run) |
+| Migrations | **Alembic** (optional; the app also creates the schema at startup) |
 | Tests | **pytest** (backend) + **Playwright** (E2E, installed Edge — no download) |
 | Reminders | APScheduler tick loop (naive local datetimes, dedup via `UNIQUE(reminder_id, scheduled_for)`) |
 
@@ -65,9 +67,10 @@ the streak, and never toward the completion-rate numerator.
 
 ## 3. Requirements
 
-- **Docker Desktop** (for PostgreSQL) — or a local PostgreSQL 16 instance
 - **Node.js 20+** (frontend)
 - **Python 3.10+** (tested on 3.11) (backend)
+
+That is all — no Docker, no PostgreSQL, no database server.
 
 ---
 
@@ -76,7 +79,7 @@ the streak, and never toward the completion-rate numerator.
 ### 4.0 Quick start (Windows)
 
 Double-click **`start.bat`** in the project root (or run `npm run dev`).
-It starts PostgreSQL, the API and the web app, then opens
+It starts the API and the web app, then opens
 **http://localhost:3000** in your browser.
 
 > **Not the old app.** The legacy Flask app (`python app.py`) still runs on
@@ -86,11 +89,16 @@ It starts PostgreSQL, the API and the web app, then opens
 
 ### 4.1 Database
 
-```bash
-docker compose up -d        # starts actionlog-postgres on 127.0.0.1:5432
-```
+Nothing to install. The database is a single SQLite file at
+**`backend/actionlog.db`**, created automatically the first time the API
+starts. To back up, copy that file; to reset, delete it (the schema is
+rebuilt on the next start).
 
-Connection: `postgresql+psycopg://actionlog:actionlog_local_dev@127.0.0.1:5432/actionlog`
+Point it somewhere else with an env var if you prefer:
+
+```bash
+ACTIONLOG_DATABASE_URL=sqlite:///D:/data/actionlog.db
+```
 
 ### 4.2 Backend
 
@@ -101,13 +109,10 @@ python -m venv .venv
 # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 
-# copy the example env and adjust if needed
+# copy the example env and adjust if needed (optional — sensible defaults)
 cp .env.example .env          # Windows: copy .env.example .env
 
-# create the schema
-alembic upgrade head
-
-# run the API (port 8000)
+# run the API (port 8000) — the schema is created automatically
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -125,27 +130,39 @@ The frontend talks to the API at `http://localhost:8000` by default. The backend
 CORS allowlist is `ACTIONLOG_FRONTEND_ORIGIN=http://localhost:3000` — use
 `localhost` (not `127.0.0.1`) in the browser or every API call will be blocked.
 
-### 4.4 Importing legacy data (optional)
+### 4.4 Migrating from the old PostgreSQL/Docker setup (optional)
+
+If you ran ActionLog before it dropped Docker, your data is in PostgreSQL.
+Copy it into SQLite once, then you can remove the container entirely:
 
 ```bash
-python scripts/import_sqlite.py     # copies the legacy actionlog.db into PostgreSQL
+# while the old PostgreSQL container is still running:
+python -m scripts.migrate_postgres_to_sqlite
 ```
 
-The import is idempotent: a second run inserts 0 rows. After importing, verify
-row-for-row parity against the legacy file:
+The script opens PostgreSQL **read-only**, copies every table into
+`backend/actionlog.db` (primary keys preserved, idempotent) and verifies row
+counts plus checksums before reporting success. It exits non-zero on any
+mismatch, so re-running it is safe.
 
 ```bash
-python scripts/verify_parity.py     # exits 0 when every row matches
+# explicit source/target:
+python -m scripts.migrate_postgres_to_sqlite \
+  --source postgresql+psycopg://actionlog:actionlog_local_dev@127.0.0.1:5432/actionlog \
+  --target sqlite:///C:/path/to/actionlog.db
+```
+
+Importing the **legacy Flask** SQLite file instead:
+
+```bash
+python scripts/import_sqlite.py     # idempotent; verify with scripts/verify_parity.py
 ```
 
 ### 4.5 Running the tests
 
 ```bash
 cd backend
-pytest                              # 161 tests, SQLite by default
-
-# run the same suite against real PostgreSQL:
-ACTIONLOG_TEST_DATABASE_URL="postgresql+psycopg://actionlog:actionlog_local_dev@127.0.0.1:5432/actionlog" pytest
+pytest                              # 172 tests, SQLite by default
 ```
 
 ### 4.6 End-to-end (browser) tests
@@ -222,8 +239,8 @@ coverage = (completed + half_done + not_completed + skipped) / scheduled × 100
 
 ## 6. Data backup & privacy
 
-- Everything is stored in **PostgreSQL**. Use **Settings → Download JSON backup**
-  for a portable copy, or back up the database with `pg_dump`.
+- Everything is stored in **`backend/actionlog.db`** (SQLite). Use **Settings → Download JSON backup**
+  for a portable copy, or simply copy the `.db` file while the API is stopped.
 - **Restore** supports two modes:
   - *Merge* — adds habits/records from the backup and **never overwrites**
     existing records.
@@ -255,10 +272,11 @@ Deleting them never touches your own data.
 
 ```
 ActionLog/
-├── docker-compose.yml          # PostgreSQL 16 (actionlog-postgres)
 ├── README.md
+├── start.bat                     # starts API + web app (no Docker)
 │
 ├── backend/
+│   ├── actionlog.db              # SQLite database (created on first run)
 │   ├── app/
 │   │   ├── main.py             # FastAPI app + CORS + scheduler startup
 │   │   ├── core/config.py      # settings (ACTIONLOG_* env vars)
@@ -270,20 +288,21 @@ ActionLog/
 │   │   ├── services/           # statistics engine, date utils, validation,
 │   │   │                       #   reminder scheduler, sample data
 │   │   └── schemas/            # Pydantic request/response models
-│   ├── alembic/                # migrations
+│   ├── alembic/                # migrations (optional — schema is created at startup)
 │   │   └── versions/2dc4741c2349_initial_schema_mirroring_legacy_sqlite_.py
 │   ├── alembic.ini
 │   ├── scripts/
-│   │   ├── import_sqlite.py    # legacy → PostgreSQL import (idempotent)
+│   │   ├── migrate_postgres_to_sqlite.py  # one-time PG → SQLite cutover
+│   │   ├── import_sqlite.py    # legacy Flask SQLite → current DB (idempotent)
 │   │   └── verify_parity.py    # row-for-row parity gate vs legacy SQLite
 │   ├── tests/                  # conftest.py honours ACTIONLOG_TEST_DATABASE_URL
 │   └── requirements.txt
 │
 ├── frontend/
 │   ├── src/app/                # App Router pages: dashboard, tracker, habits,
-│   │                           #   goals, calendar, analytics, insights,
-│   │                           #   reports, notifications, settings
-│   ├── src/components/         # Sidebar, Toast, ui primitives
+│   │                           #   goals, milestones, calendar, analytics,
+│   │                           #   insights, reports, notifications, settings
+│   ├── src/components/         # Sidebar, Toast, Confetti, ui primitives
 │   ├── src/lib/                # api client, TanStack Query hooks, types
 │   └── package.json
 │
@@ -332,7 +351,7 @@ keep doing: present differences as observations, never as proof that a change
 | `Address already in use` (8000/3000) | Stop the other instance, or run on different ports. |
 | Charts do not appear | Hard-refresh the page (`Ctrl+Shift+R`); check the browser console. |
 | Every API call fails in the browser | You opened the frontend via `127.0.0.1` — CORS only allows `http://localhost:3000`. |
-| Want a clean slate | Settings → *Delete ALL habits and records*, or `docker compose down -v` and re-import. |
+| Want a clean slate | Settings → *Delete ALL habits and records*, or stop the API and delete `backend/actionlog.db` (it is recreated on the next start). |
 | Reminder never fires | Reminders use the machine's **local clock** and need the scheduler tick (`ACTIONLOG_SCHEDULER_TICK_SECONDS`, default 30 s). |
 | Browser console errors unrelated to the app | Filter out favicon misses, network aborts, and the dev-server HMR socket (Next.js `next dev` speaks a WebSocket the headless profile rejects — tooling noise, not an application error). |
 | E2E fails on `+ New …` button not found | Use the `localhost` origin and make sure both servers are up. |
@@ -362,14 +381,17 @@ The E2E suite drives **installed Edge via Playwright** to exercise the real UI.
 
 ---
 
-## 12. Migration summary (legacy Flask/SQLite → Next.js 16 + FastAPI/PostgreSQL)
+## 12. Migration summary (legacy Flask/SQLite → Next.js 16 + FastAPI)
 
-- **PostgreSQL 16** runs via Docker (`actionlog-postgres`, `:5432`).
-- **161 backend tests** pass both on SQLite (default) and against real PostgreSQL.
+- **Database**: SQLite single file (`backend/actionlog.db`) — the Postgres/Docker
+  dependency was removed; `scripts/migrate_postgres_to_sqlite.py` copies an
+  existing PostgreSQL database across (read-only source, idempotent, verified).
+- **172 backend tests** pass.
 - **Alembic** initial revision (`2dc4741c2349`) mirrors the legacy SQLite DDL;
   `alembic upgrade head` applies cleanly and `alembic check` reports no pending
   operations. A follow-up revision (`9f3c1d2a4b7e`) adds habit `priority` /
-  `parts`, record `parts_done` and the `half_done` status constraint.
+  `parts`, record `parts_done` and the `half_done` status constraint. Alembic is
+  optional — `Base.metadata.create_all()` builds the schema at startup.
 - **Parity gates**: `verify_parity.py` compares columns, indexes, FKs
   (incl. `ON DELETE CASCADE`), the unique constraint and every row against the
   legacy `actionlog.db` — proven to pass on clean data and to fail (exit 1) on
@@ -387,9 +409,9 @@ The E2E suite drives **installed Edge via Playwright** to exercise the real UI.
 git add backend/.env.example frontend/ \
       backend/alembic/ backend/scripts/verify_parity.py \
       backend/tests/conftest.py
-git commit -m "cutover: PostgreSQL backend + Alembic + parity gates + E2E"
+git commit -m "cutover: SQLite backend (Docker removed) + Alembic + parity gates + E2E"
 ```
 
 ---
 
-*Last updated: 2026-11-27*
+*Last updated: 2026-12-10*

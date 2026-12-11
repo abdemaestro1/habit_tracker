@@ -1,8 +1,14 @@
 """Application configuration (environment-driven)."""
 
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# backend/ — the SQLite file lives next to requirements.txt so it is easy to
+# find, back up and delete. Overridable with ACTIONLOG_DATABASE_URL.
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+DEFAULT_SQLITE_PATH = BACKEND_DIR / "actionlog.db"
 
 
 class Settings(BaseSettings):
@@ -12,10 +18,9 @@ class Settings(BaseSettings):
     app_name: str = "ActionLog"
     environment: str = "development"
 
-    # PostgreSQL connection (see docker-compose.yml for the local instance).
-    database_url: str = (
-        "postgresql+psycopg://actionlog:actionlog_local_dev@127.0.0.1:5432/actionlog"
-    )
+    # Single-file SQLite database — no database server, no Docker.
+    # Set ACTIONLOG_DATABASE_URL to point somewhere else (e.g. PostgreSQL).
+    database_url: str = f"sqlite:///{DEFAULT_SQLITE_PATH.as_posix()}"
     # Separate URL used by the test suite (falls back to SQLite when unset).
     test_database_url: str = ""
 

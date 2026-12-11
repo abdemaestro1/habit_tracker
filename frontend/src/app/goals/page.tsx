@@ -14,6 +14,7 @@ import {
   fmtDate,
   fmtPct,
 } from "@/components/ui";
+import { DatePicker } from "@/components/ui/date-picker";
 import { useToast } from "@/components/Toast";
 import { errorMessage } from "@/lib/api";
 import {
@@ -27,6 +28,7 @@ import {
   useMilestones,
   useReorderMilestones,
   useSetGoalProgress,
+  useSetGoalStatus,
   useToggleMilestone,
   useUpdateGoal,
 } from "@/lib/queries";
@@ -47,6 +49,15 @@ const STATUS_STYLE: Record<string, { bg: string; fg: string }> = {
   cancelled: { bg: "var(--surface-3)", fg: "var(--faint)" },
   overdue: { bg: "var(--danger-soft)", fg: "var(--danger)" },
 };
+
+/** Every status a goal can be set to — card control and modal share it. */
+const GOAL_STATUS_OPTIONS: { value: GoalStatus; label: string }[] = [
+  { value: "not_started", label: "Not started" },
+  { value: "in_progress", label: "In progress" },
+  { value: "paused", label: "Paused" },
+  { value: "completed", label: "Completed" },
+  { value: "cancelled", label: "Cancelled" },
+];
 
 interface GoalForm {
   title: string;
@@ -211,14 +222,27 @@ function GoalModal({
 
         <div className="grid gap-3 sm:grid-cols-3">
           <div>
-            <label className="label" htmlFor="g-start">Start date</label>
-            <input id="g-start" type="date" className="input" value={form.start_date}
-              onChange={(e) => set("start_date", e.target.value)} />
+            <span className="label">Start date</span>
+            <DatePicker
+              id="g-start"
+              value={form.start_date}
+              onChange={(iso) => set("start_date", iso)}
+              label="Start date"
+              placeholder="Not set"
+              clearable
+            />
           </div>
           <div>
-            <label className="label" htmlFor="g-deadline">Deadline</label>
-            <input id="g-deadline" type="date" className="input" value={form.deadline}
-              onChange={(e) => set("deadline", e.target.value)} />
+            <span className="label">Deadline</span>
+            <DatePicker
+              id="g-deadline"
+              value={form.deadline}
+              onChange={(iso) => set("deadline", iso)}
+              label="Deadline"
+              placeholder="Not set"
+              min={form.start_date || undefined}
+              clearable
+            />
           </div>
           <div>
             <label className="label" htmlFor="g-prio">Priority</label>
@@ -243,11 +267,15 @@ function GoalModal({
           <div>
             <label className="label" htmlFor="g-status">Status</label>
             <Select id="g-status" value={form.status} onChange={(e) => set("status", e.target.value as GoalStatus)}>
-              <option value="not_started">Not started</option>
-              <option value="in_progress">In progress</option>
-              <option value="paused">Paused</option>
-              {goal?.status === "completed" && <option value="completed">Completed</option>}
+              {GOAL_STATUS_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
             </Select>
+            <p className="mt-1 text-[0.7rem]" style={{ color: "var(--faint)" }}>
+              Completing a goal requires every milestone to be done first.
+            </p>
           </div>
         </div>
 
@@ -459,12 +487,13 @@ function MilestoneList({ goal }: { goal: Goal }) {
           onChange={(e) => setTitle(e.target.value)}
           maxLength={120}
         />
-        <input
-          type="date"
-          className="input w-36"
+        <DatePicker
           value={deadline}
-          onChange={(e) => setDeadline(e.target.value)}
-          aria-label="Milestone deadline"
+          onChange={setDeadline}
+          label="Milestone deadline"
+          placeholder="No deadline"
+          className="w-40"
+          clearable
         />
         <button className="btn btn-ghost" type="submit" disabled={!title.trim() || addMilestone.isPending}>
           Add
@@ -490,6 +519,7 @@ function GoalCard({
   const [manual, setManual] = useState(String(goal.manual_progress));
   const toast = useToast();
   const setProgress = useSetGoalProgress();
+  const setStatus = useSetGoalStatus();
   const archive = useArchiveGoal();
   const ms = goal.milestones;
 
@@ -505,19 +535,31 @@ function GoalCard({
     }
   };
 
-  const statusKey = goal.is_overdue && goal.status !== "completed" ? "overdue" : goal.status;
-  const st = STATUS_STYLE[statusKey] ?? STATUS_STYLE.not_started;
+  /** The status pill doubles as the control — pick a new status in place. */
+  const changeStatus = async (next: GoalStatus) => {
+    if (next === goal.status) return;
+    try {
+      await setStatus.mutateAsync({ id: goal.id, status: next });
+      toast.success("Goal status updated.");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  };
+
+  const st = STATUS_STYLE[goal.status] ?? STATUS_STYLE.not_started;
   const pr = PRIORITY_STYLE[goal.priority] ?? PRIORITY_STYLE.medium;
 
   return (
     <Card>
       <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <h3 className="truncate text-sm font-bold">{goal.title}</h3>
-            <span className="chip" style={{ background: st.bg, color: st.fg }}>
-              {goal.is_overdue && goal.status !== "completed" ? "Overdue" : goal.status_label}
-            </span>
+            {goal.is_overdue && goal.status !== "completed" && (
+              <span className="chip" style={{ background: STATUS_STYLE.overdue.bg, color: STATUS_STYLE.overdue.fg }}>
+                Overdue
+              </span>
+            )}
             <span className="chip" style={{ background: pr.bg, color: pr.fg }}>
               {goal.priority_label}
             </span>
@@ -528,6 +570,26 @@ function GoalCard({
             </p>
           )}
         </div>
+
+        <Select
+          value={goal.status}
+          onChange={(e) => void changeStatus(e.target.value as GoalStatus)}
+          disabled={setStatus.isPending}
+          aria-label={`Status of ${goal.title}`}
+          className="w-auto shrink-0 cursor-pointer py-1 pr-7 text-[0.72rem] font-semibold"
+          style={{
+            backgroundColor: st.bg,
+            color: st.fg,
+            borderRadius: 999,
+            border: "1px solid color-mix(in srgb, currentColor 30%, transparent)",
+          }}
+        >
+          {GOAL_STATUS_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </Select>
       </div>
 
       {/* Progress */}
@@ -686,7 +748,9 @@ export default function GoalsPage() {
       ) : goals.length === 0 ? (
         <EmptyState title="No goals match this filter" hint="Try a different status." />
       ) : (
-        <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">
+        // items-start keeps every card at its natural height: expanding one
+        // goal's milestones no longer stretches (and spaces out) its row.
+        <div className="grid items-start gap-3 lg:grid-cols-2 xl:grid-cols-3">
           {goals.map((g) => (
             <GoalCard
               key={g.id}

@@ -315,3 +315,171 @@ def test_cascading_delete_removes_milestones(client, db):
     client.request("DELETE", f"/api/goals/{goal['id']}", json={"confirm": True})
     remaining = list(db.scalars(select(Milestone)))
     assert remaining == []
+
+
+# ---------------------------------------------------------------------------
+# Cross-goal listing (GET /api/milestones) — powers the /milestones page
+# ---------------------------------------------------------------------------
+def test_list_all_milestones_groups_by_goal(client):
+    goal_a, ids_a = _goal_with_milestones(client, 2)
+    goal_b, ids_b = _goal_with_milestones(client, 1)
+
+    res = client.get("/api/milestones")
+    assert res.status_code == 200
+    payload = res.get_json()
+    assert payload["summary"] == {
+        "total": 3,
+        "completed": 0,
+        "open": 3,
+        "overdue": 0,
+        "due_soon": 0,
+        "goals": 2,
+    }
+    # Every row carries its goal's context for grouping without a 2nd request.
+    assert {m["goal_id"] for m in payload["milestones"]} == {
+        goal_a["id"],
+        goal_b["id"],
+    }
+    assert all(m["goal_title"] for m in payload["milestones"])
+    assert all(m["goal_status"] in ("not_started", "in_progress", "completed",
+                                    "paused", "cancelled")
+               for m in payload["milestones"])
+    assert all("goal_is_archived" in m for m in payload["milestones"])
+
+
+def test_list_all_milestones_status_filters(client):
+    goal, ids = _goal_with_milestones(client, 3)
+    client.post(f"/api/goals/{goal['id']}/milestones/{ids[0]}/complete")
+
+    def _titles(status):
+        return {
+            m["title"]
+            for m in client.get(f"/api/milestones?status={status}").get_json()[
+                "milestones"
+            ]
+        }
+
+    assert _titles("all") == {"Step 1", "Step 2", "Step 3"}
+    assert _titles("completed") == {"Step 1"}
+    assert _titles("open") == {"Step 2", "Step 3"}
+
+
+def test_list_all_milestones_overdue_and_due_soon(client):
+    goal = _create_goal(client)
+    past = (TODAY - timedelta(days=2)).isoformat()
+    soon = (TODAY + timedelta(days=3)).isoformat()
+    far = (TODAY + timedelta(days=60)).isoformat()
+    for title, deadline in (("late", past), ("soon", soon), ("later", far)):
+        res = client.post(
+            f"/api/goals/{goal['id']}/milestones",
+            json={"title": title, "deadline": deadline},
+        )
+        assert res.status_code == 201, res.get_json()
+
+    def _titles(status):
+        return {
+            m["title"]
+            for m in client.get(f"/api/milestones?status={status}").get_json()[
+                "milestones"
+            ]
+        }
+
+    assert _titles("overdue") == {"late"}
+    assert _titles("due_soon") == {"soon"}
+    summary = client.get("/api/milestones").get_json()["summary"]
+    assert summary["overdue"] == 1
+    assert summary["due_soon"] == 1
+
+
+def test_list_all_milestones_hides_archived_goals(client):
+    goal, ids = _goal_with_milestones(client, 1)
+    client.post(f"/api/goals/{goal['id']}/archive", json={})
+
+    assert client.get("/api/milestones").get_json()["milestones"] == []
+    res = client.get("/api/milestones?include_archived=true")
+    assert len(res.get_json()["milestones"]) == 1
+
+
+def test_list_all_milestones_sorts_and_rejects_bad_params(client):
+    goal, ids = _goal_with_milestones(client, 2)
+
+    by_title = client.get("/api/milestones?sort=title").get_json()["milestones"]
+    assert [m["title"] for m in by_title] == ["Step 1", "Step 2"]
+
+    assert client.get("/api/milestones?status=nope").status_code == 400
+    assert client.get("/api/milestones?sort=nope").status_code == 400
+
+    only = client.get(f"/api/milestones?goal_id={goal['id']}").get_json()[
+        "milestones"
+    ]
+    assert len(only) == 2
+
+
+# ---------------------------------------------------------------------------
+# In-place status control (POST /api/goals/{id}/status) — powers the pill on
+# every goal card and the status select in the edit modal.
+# ---------------------------------------------------------------------------
+def test_status_endpoint_changes_status(client):
+    goal = _create_goal(client)
+
+    res = client.post(f"/api/goals/{goal['id']}/status", json={"status": "paused"})
+    assert res.status_code == 200, res.get_json()
+    assert res.get_json()["goal"]["status"] == "paused"
+
+    listed = client.get("/api/goals").get_json()["goals"]
+    assert next(g for g in listed if g["id"] == goal["id"])["status"] == "paused"
+
+
+def test_status_endpoint_accepts_every_documented_status(client):
+    goal = _create_goal(client)
+    for status in ("in_progress", "paused", "cancelled", "not_started",
+                   "completed"):
+        res = client.post(
+            f"/api/goals/{goal['id']}/status", json={"status": status}
+        )
+        assert res.status_code == 200, res.get_json()
+        assert res.get_json()["goal"]["status"] == status
+
+
+def test_status_endpoint_rejects_unknown_status(client):
+    goal = _create_goal(client)
+    res = client.post(f"/api/goals/{goal['id']}/status", json={"status": "done"})
+    assert res.status_code == 400
+    assert "errors" in res.get_json()
+
+
+def test_status_endpoint_missing_body_is_rejected(client):
+    goal = _create_goal(client)
+    res = client.post(f"/api/goals/{goal['id']}/status", json={})
+    assert res.status_code == 400
+    assert "errors" in res.get_json()
+
+
+def test_status_completed_requires_every_milestone(client):
+    goal, ids = _goal_with_milestones(client, 2)
+
+    res = client.post(
+        f"/api/goals/{goal['id']}/status", json={"status": "completed"}
+    )
+    assert res.status_code == 400
+    assert "milestone" in res.get_json()["errors"][0].lower()
+    # The failed attempt must not have changed anything.
+    assert client.get("/api/goals").get_json()["goals"][0]["status"] == (
+        "not_started"
+    )
+
+    for mid in ids:
+        assert client.post(
+            f"/api/goals/{goal['id']}/milestones/{mid}/complete"
+        ).status_code == 200
+
+    res = client.post(
+        f"/api/goals/{goal['id']}/status", json={"status": "completed"}
+    )
+    assert res.status_code == 200, res.get_json()
+    assert res.get_json()["goal"]["status"] == "completed"
+
+
+def test_status_endpoint_unknown_goal(client):
+    res = client.post("/api/goals/999999/status", json={"status": "paused"})
+    assert res.status_code == 404

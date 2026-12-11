@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Card,
   EmptyState,
@@ -10,6 +10,8 @@ import {
   StatusChip,
   fmtDate,
 } from "@/components/ui";
+import { DatePicker } from "@/components/ui/date-picker";
+import Confetti from "@/components/Confetti";
 import { useToast } from "@/components/Toast";
 import { errorMessage } from "@/lib/api";
 import { useHabits, useSaveRecord, useTracker } from "@/lib/queries";
@@ -166,6 +168,15 @@ function TrackerRow({
           <div className="mt-0.5 text-[0.72rem]" style={{ color: "var(--muted)" }}>
             {habit.target_label || habit.schedule_label}
           </div>
+          {habit.description && (
+            <p
+              className="mt-0.5 line-clamp-2 max-w-prose text-[0.72rem] leading-snug"
+              style={{ color: "var(--faint)" }}
+              title={habit.description}
+            >
+              {habit.description}
+            </p>
+          )}
         </div>
 
         {/* Status buttons */}
@@ -357,6 +368,69 @@ export default function TrackerPage() {
 
   const activeCount = habitsData?.habits.filter((h) => !h.is_archived).length ?? 0;
 
+  // Derived day stats — computed before the early returns so the hooks below
+  // run on every render (React needs a stable hook order).
+  const scheduledCount = data?.habits.filter((h) => h.scheduled).length ?? 0;
+  const doneCount = data?.habits.filter((h) => h.record?.status === "completed").length ?? 0;
+  const halfCount = data?.habits.filter((h) => h.record?.status === "half_done").length ?? 0;
+  const perfectDay =
+    Boolean(data?.is_today) && scheduledCount > 0 && doneCount === scheduledCount;
+
+  // Keyboard navigation: ← / → step a day, T jumps back to today.
+  useEffect(() => {
+    if (!today) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      if (
+        el &&
+        (el.tagName === "INPUT" ||
+          el.tagName === "TEXTAREA" ||
+          el.tagName === "SELECT" ||
+          el.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        setPicked((d) => shiftDate(d ?? today, -1));
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        setPicked((d) => {
+          const next = shiftDate(d ?? today, 1);
+          return next > today ? d : next;
+        });
+      } else if (e.key === "t" || e.key === "T") {
+        setPicked(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [today]);
+
+  // --- Surprise: a perfect day gets a confetti burst + a toast ----------
+  const toastRef = useRef(toast);
+  useEffect(() => {
+    toastRef.current = toast;
+  }, [toast]);
+
+  const celebratedRef = useRef("");
+  const [party, setParty] = useState(false);
+
+  useEffect(() => {
+    if (!perfectDay) {
+      celebratedRef.current = "";
+      return;
+    }
+    const key = `${date}:${doneCount}`;
+    if (celebratedRef.current === key) return;
+    celebratedRef.current = key;
+    setParty(true);
+    toastRef.current.success("Perfect day — every scheduled habit is done. 🎉");
+    const timer = window.setTimeout(() => setParty(false), 2400);
+    return () => window.clearTimeout(timer);
+  }, [perfectDay, date, doneCount]);
+
   const handleSave = async (payload: Partial<HabitRecord>, habitId: number) => {
     setSavingId(habitId);
     try {
@@ -374,9 +448,6 @@ export default function TrackerPage() {
   if (!data) return null;
 
   const rel = relativeLabel(date, today);
-  const scheduledCount = data.habits.filter((h) => h.scheduled).length;
-  const doneCount = data.habits.filter((h) => h.record?.status === "completed").length;
-  const halfCount = data.habits.filter((h) => h.record?.status === "half_done").length;
 
   return (
     <div className="space-y-5">
@@ -392,13 +463,12 @@ export default function TrackerPage() {
             >
               ←
             </button>
-            <input
-              type="date"
-              className="input w-40 !py-1.5 text-center"
+            <DatePicker
               value={date}
+              onChange={(iso) => iso && setPicked(iso)}
               max={today}
-              onChange={(e) => e.target.value && setPicked(e.target.value)}
-              aria-label="Select date"
+              label="Select date"
+              className="w-44"
             />
             <button
               className="btn btn-ghost btn-sm"
@@ -409,7 +479,7 @@ export default function TrackerPage() {
               →
             </button>
             {date !== today && (
-              <button className="btn btn-ghost btn-sm" onClick={() => setPicked(today)}>
+              <button className="btn btn-ghost btn-sm" onClick={() => setPicked(null)}>
                 Today
               </button>
             )}
@@ -479,11 +549,14 @@ export default function TrackerPage() {
               Click <b>✓ Done</b> for the full habit, or <b>◐ Half</b> to record partial
               progress (e.g. 60 of 100). Habits with parts derive their status from the
               parts you tick. Skipped days never count against you; missing days are
-              reported as <i>not recorded</i>, never as failures.
+              reported as <i>not recorded</i>, never as failures. On the keyboard,{" "}
+              <b>←</b> / <b>→</b> move one day and <b>T</b> returns to today.
             </span>
           </div>
         </Card>
       )}
+
+      {party && <Confetti />}
     </div>
   );
 }

@@ -16,6 +16,7 @@ import {
 } from "@/components/ui";
 import { useToast } from "@/components/Toast";
 import { errorMessage } from "@/lib/api";
+import { useHydrated } from "@/lib/useHydrated";
 import {
   useCreateReminder,
   useDeleteReminder,
@@ -451,8 +452,13 @@ function NotificationsSection({ unreadOnly }: { unreadOnly: boolean }) {
   const markAll = useMarkNotificationsRead();
   const readOne = useReadNotification();
   const dismissOne = useDismissNotification();
+  // The sidebar badge starts this same query while the layout hydrates, so
+  // cached data can beat this segment's first render. Show the server's
+  // spinner until hydration is done — otherwise React sees different markup
+  // than the HTML it is replacing and throws it away.
+  const hydrated = useHydrated();
 
-  if (isLoading) return <Spinner label="Loading notifications…" />;
+  if (!hydrated || isLoading) return <Spinner label="Loading notifications…" />;
   if (error) return <ErrorBox error={error} onRetry={() => void refetch()} />;
 
   const all = data?.notifications ?? [];
@@ -549,7 +555,11 @@ function NotificationsSection({ unreadOnly }: { unreadOnly: boolean }) {
 export default function NotificationsPage() {
   const [showUnread, setShowUnread] = useState(false);
   const { data } = useNotifications();
-  const unread = data?.unread ?? 0;
+  // Same hydration guard as the section below: the server rendered this
+  // subtitle against an empty cache ("You're all caught up"), so the first
+  // client render must not read a count the sidebar already fetched.
+  const hydrated = useHydrated();
+  const unread = hydrated ? data?.unread ?? 0 : 0;
 
   return (
     <div className="space-y-5">

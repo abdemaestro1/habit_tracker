@@ -2,6 +2,7 @@
 
 import { type ReactNode, useEffect } from "react";
 import { errorMessage } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 // ---------------------------------------------------------------------------
 // Small shared UI building blocks used across pages.
@@ -274,11 +275,15 @@ export function ConfirmDialog({
   );
 }
 
-/** Uniform select styling for native <select> elements. */
+/** Uniform select styling for native <select> elements.
+ *  `className` / `style` are merged on top of the defaults (callers may
+ *  override width, padding or colours without losing the chevron). */
 export function Select({
   value,
   onChange,
   children,
+  className,
+  style,
   ...rest
 }: React.SelectHTMLAttributes<HTMLSelectElement>) {
   return (
@@ -286,10 +291,14 @@ export function Select({
       {...rest}
       value={value}
       onChange={onChange}
-      className="input appearance-none bg-[length:14px] bg-[right_0.6rem_center] bg-no-repeat pr-8"
+      className={cn(
+        "input appearance-none bg-[length:14px] bg-[right_0.6rem_center] bg-no-repeat pr-8",
+        className,
+      )}
       style={{
         backgroundImage:
           "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E\")",
+        ...style,
       }}
     >
       {children}

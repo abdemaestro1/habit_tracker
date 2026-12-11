@@ -9,10 +9,17 @@ feature set:
                          that progress is NOT auto-completed, then delete.
   3. Reminder tick     — create a due reminder, tick the scheduler, assert a
                          notification appears exactly once (dedup on re-tick).
-  4. Calendar view     — the month grid renders with the expected events.
+  4. Calendar view     — the month grid renders with the expected events,
+                         and the advanced controls (auto range fetch,
+                         legend filter, event/day modals, list view,
+                         jump-to-date) behave.
   5. Habit features    — the modal always opens empty, priority + partitions
                          persist, cards group by schedule period, and part
                          chips derive done / half / missed.
+  6. Shell + status    — every nav link is reachable in the narrow-window
+                         top bar, the goal status pill round-trips through
+                         the API (and `Completed` stays locked behind open
+                         milestones), and /milestones renders.
 
 Design notes
 ------------
@@ -56,6 +63,11 @@ console_errors: list[str] = []
 page_errors: list[str] = []
 failed_requests: list[str] = []
 failures: list[str] = []
+
+# Failing requests a test *deliberately* provokes, matched by substring
+# against the recorded responses. The suite asserts on them, so they must not
+# also be reported as "unexpected JavaScript errors".
+expected_failures: list[str] = []
 
 
 def check(label: str, condition: bool, detail="") -> None:
@@ -534,6 +546,187 @@ def test_calendar(page) -> str:
     page.get_by_label("Range start").fill((date.today() - timedelta(days=10)).isoformat())
     page.wait_for_timeout(900)
     check("range input accepted", True)
+
+    # Panning re-fetches the new range — events must survive the change
+    # (the query keeps the previous range's data while the next loads).
+    page.locator("button.fc-next-button").click()
+    page.wait_for_timeout(1200)
+    panned = page.locator(".fc-event").count()
+    check("panned month still has events", panned > 0, f"{panned} events")
+
+    # The legend doubles as a type filter (click to hide / show a category).
+    group = page.get_by_role("group", name="Filter event types")
+    scheduled = group.get_by_role("button", name="scheduled", exact=True)
+    before_n = page.locator(".fc-event").count()
+    scheduled.click()
+    page.wait_for_timeout(600)
+    after_n = page.locator(".fc-event").count()
+    check("legend entry filters its type", after_n != before_n,
+          f"{before_n} -> {after_n}")
+    scheduled.click()
+    page.wait_for_timeout(400)
+
+    # Clicking an event opens its detail modal.
+    page.locator(".fc-event").first.click()
+    page.wait_for_timeout(700)
+    check("event click opens details",
+          page.locator('[role="dialog"][aria-label="Event details"]').count() == 1)
+    page.locator(
+        '[role="dialog"][aria-label="Event details"] button[aria-label="Close"]'
+    ).click()
+    page.wait_for_timeout(400)
+
+    # Clicking a bare corner of a day opens that day's summary. FullCalendar
+    # suppresses dateClick when the click lands on an event chip, so aim at
+    # the cell's edge rather than its middle.
+    day_cells = page.locator(".fc-daygrid-day:not(.fc-day-other)")
+    box = day_cells.nth(10).bounding_box()
+    day_cells.nth(10).click(position={"x": box["width"] - 6, "y": box["height"] - 6})
+    page.wait_for_timeout(700)
+    check("day click opens a day summary",
+          page.locator('[role="dialog"][aria-label^="Day summary"]').count() == 1)
+    page.locator(
+        '[role="dialog"][aria-label^="Day summary"] button[aria-label="Close"]'
+    ).click()
+    page.wait_for_timeout(400)
+
+    # The list view and the jump-to-date picker are both reachable.
+    page.get_by_role("button", name="list").first.click()
+    page.wait_for_timeout(900)
+    check("list view renders", page.locator(".fc-list").count() > 0)
+
+    page.get_by_role("button", name="Jump to date").click()
+    page.wait_for_timeout(600)
+    check("jump-to-date picker opens",
+          page.locator('[role="dialog"][aria-label="Jump to date"]').count() == 1)
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(300)
+    return ""
+
+
+# ---------------------------------------------------------------------------
+# 6. Shell + goal status control
+# ---------------------------------------------------------------------------
+NAV_LABELS = [
+    "Dashboard", "Tracker", "Calendar", "Habits", "Goals", "Milestones",
+    "Analytics", "Insights", "Reports", "Notifications", "Settings",
+]
+
+
+def test_shell_and_status(page) -> str:
+    """Narrow-window top nav, the goal status pill, and the /milestones page.
+
+    These are the three behaviours the regression suite would otherwise not
+    cover: the responsive shell (item 2), the in-place status control
+    (item 6) and the cross-goal milestones view (item 4).
+    """
+    print("\n--- shell, goal status, milestones ---")
+
+    # -- responsive shell: every nav link must be reachable when narrow ----
+    page.set_viewport_size({"width": 800, "height": 900})
+    page.goto(f"{WEB}/tracker")
+    page.wait_for_load_state("networkidle")
+
+    top_nav = page.locator('nav[aria-label="Pages"]')
+    check("narrow window shows the top nav", top_nav.is_visible())
+    missing = [
+        label for label in NAV_LABELS
+        if top_nav.get_by_role("link", name=label, exact=True).count() == 0
+    ]
+    check("top nav lists every page", not missing, f"missing: {missing}")
+
+    nav_y = top_nav.bounding_box()["y"]
+    main_y = page.locator("main").first.bounding_box()["y"]
+    check("top nav sits above the content", nav_y < main_y,
+          f"nav y={nav_y}, main y={main_y}")
+    check("desktop sidebar hidden when narrow",
+          not page.locator('nav[aria-label="Main"]').first.is_visible())
+
+    # -- back to desktop for the rest --------------------------------------
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(f"{WEB}/goals")
+    page.wait_for_load_state("networkidle")
+    check("desktop sidebar visible when wide",
+          page.locator('nav[aria-label="Main"]').first.is_visible())
+
+    # -- status control: change it on the card, confirm it reached the API -
+    title = f"E2E status {TAG}"
+    status, payload = http(
+        "/api/goals", "POST",
+        {"title": title, "description": "created by the E2E suite",
+         "start_date": date.today().isoformat(),
+         "deadline": (date.today() + timedelta(days=30)).isoformat()},
+    )
+    check("status fixture created", status == 201, str(payload))
+    goal_id = payload["goal"]["id"]
+    try:
+        # A milestone makes `completed` legitimately unreachable until it is
+        # done — that is the rule this control must not be able to bypass.
+        status, ms_payload = http(
+            f"/api/goals/{goal_id}/milestones", "POST", {"title": "Step 1"},
+        )
+        check("status fixture has a milestone", status == 201, str(ms_payload))
+        milestone_id = ms_payload["milestone"]["id"]
+
+        page.reload()
+        page.wait_for_load_state("networkidle")
+        page.wait_for_selector(f'h3:text-is("{title}")', timeout=15000)
+
+        sel = page.get_by_label(f"Status of {title}")
+        check("goal card exposes a status control", sel.count() == 1)
+        options = sel.locator("option").all_text_contents()
+        check("status offers all five states",
+              all(o in options for o in
+                  ("Not started", "In progress", "Completed", "Paused",
+                   "Cancelled")),
+              str(options))
+
+        def current_status() -> str | None:
+            _, listed = http("/api/goals")
+            return next((g["status"] for g in listed["goals"]
+                         if g["id"] == goal_id), None)
+
+        sel.select_option("paused")
+        page.wait_for_timeout(1500)
+        check("status change persisted",
+              current_status() == "paused", f"status={current_status()}")
+
+        # An open milestone must keep `completed` out of reach, even from
+        # the card control. The API answers 400 — that rejection is the
+        # behaviour under test, so register it as expected.
+        expected_failures.append(f"/api/goals/{goal_id}/status")
+        sel.select_option("completed")
+        page.wait_for_timeout(1500)
+        check("completed stays locked behind open milestones",
+              current_status() == "paused", f"status={current_status()}")
+
+        # Finish the milestone and the same click now goes through.
+        http(f"/api/goals/{goal_id}/milestones/{milestone_id}/complete", "POST")
+        page.reload()
+        page.wait_for_load_state("networkidle")
+        page.wait_for_selector(f'h3:text-is("{title}")', timeout=15000)
+        page.get_by_label(f"Status of {title}").select_option("completed")
+        page.wait_for_timeout(1500)
+        check("completed accepted once every milestone is done",
+              current_status() == "completed", f"status={current_status()}")
+    finally:
+        http(f"/api/goals/{goal_id}", "DELETE", {"confirm": True})
+
+    # -- /milestones renders its summary and filters ------------------------
+    page.goto(f"{WEB}/milestones")
+    page.wait_for_load_state("networkidle")
+    body = page.locator("body").inner_text()
+    check("milestones summary tiles",
+          all(t in body for t in
+              ("Milestones", "Open", "Completed", "Overdue", "Due in 7 days",
+               "Goals with steps")))
+    check("milestones filters present",
+          page.get_by_label("Filter by status").count() > 0
+          and page.get_by_label("Search milestones").count() > 0
+          and page.get_by_label("Sort milestones").count() > 0)
+    check("milestones empty state or grouped cards",
+          "No milestones yet" in body or "goal" in body.lower())
+
     return ""
 
 
@@ -570,6 +763,7 @@ def main() -> int:
             test_goal_milestones(page)
             test_reminder_tick(page)
             test_calendar(page)
+            test_shell_and_status(page)
         finally:
             browser.close()
 
@@ -591,13 +785,32 @@ def main() -> int:
     ]
     # A bare "Failed to load resource" console line carries no URL; pair it
     # with the recorded failing responses (favicon misses filtered out).
-    real_requests = [
+    all_requests = [
         r for r in failed_requests if "favicon" not in r.lower()
     ]
-    attributed = real_errors + [
-        f"HTTP {r}" for r in real_requests
-        if any("Failed to load resource" in e for e in real_errors) or not real_errors
+    expected_reqs = [
+        r for r in all_requests if any(p in r for p in expected_failures)
     ]
+    real_requests = [r for r in all_requests if r not in expected_reqs]
+
+    # Each "Failed to load resource" line maps to one failing request but
+    # carries no URL. Treat them as errors unless every failing request was
+    # one a test provoked on purpose (and therefore asserted on) — an
+    # unexpected failure still shows up in `real_requests` and is reported.
+    resource_lines = [e for e in real_errors if "Failed to load resource" in e]
+    other_errors = [e for e in real_errors if "Failed to load resource" not in e]
+    if resource_lines and real_requests:
+        resource_lines_kept: list[str] = resource_lines
+    elif resource_lines and expected_reqs:
+        resource_lines_kept = []  # all failures were deliberate
+    else:
+        resource_lines_kept = resource_lines
+
+    attributed = (
+        other_errors
+        + resource_lines_kept
+        + [f"HTTP {r}" for r in real_requests]
+    )
     check("no JavaScript errors in console", not attributed, attributed[:5])
 
     print()
