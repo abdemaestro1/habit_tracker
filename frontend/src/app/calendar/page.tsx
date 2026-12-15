@@ -124,7 +124,9 @@ export default function CalendarPage() {
     range !== null,
   );
 
-  const allEvents = data?.events ?? [];
+  // `data?.events ?? []` builds a new array on every render, which would make
+  // the memos below re-run (and their deps churn) each time. Memoise it.
+  const allEvents = useMemo(() => data?.events ?? [], [data]);
   const events = useMemo(
     () => toFullCalendarEvents(allEvents.filter((e) => !hidden.has(e.color ?? e.type))),
     [allEvents, hidden],

@@ -178,6 +178,12 @@ export function DatePicker({
               top: pos.top,
               left: pos.left,
               width: POPOVER_WIDTH,
+              // Portalled to <body>, so it inherits nothing from the page —
+              // without an explicit surface it renders fully transparent and
+              // the calendar floats on top of the content behind it.
+              background: "var(--surface)",
+              borderColor: "var(--line)",
+              color: "var(--foreground)",
             }}
             className="z-[120] rounded-xl border p-2 shadow-lg"
             // Handled by the document listener below (it checks containment),

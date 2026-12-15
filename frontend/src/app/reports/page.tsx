@@ -205,8 +205,9 @@ export default function ReportsPage() {
             <p className="py-3 text-sm" style={{ color: "var(--muted)" }}>No data in this period.</p>
           ) : (
             <ul className="space-y-1.5">
-              {r.best_habits.map((h) => (
-                <li key={h.name} className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs" style={{ background: "var(--success-soft)" }}>
+              {r.best_habits.map((h, i) => (
+                // Habit names are not unique in the DB — index keeps the key stable.
+                <li key={`${h.name}-${i}`} className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs" style={{ background: "var(--success-soft)" }}>
                   <span className="truncate font-medium">{h.name}</span>
                   <span className="ml-auto font-bold" style={{ color: "var(--success)" }}>
                     {fmtPct(h.completion_rate as number | null)}
@@ -225,8 +226,8 @@ export default function ReportsPage() {
             </p>
           ) : (
             <ul className="space-y-1.5">
-              {r.lowest_habits.map((h) => (
-                <li key={h.name} className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs" style={{ background: "var(--danger-soft)" }}>
+              {r.lowest_habits.map((h, i) => (
+                <li key={`${h.name}-${i}`} className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs" style={{ background: "var(--danger-soft)" }}>
                   <span className="truncate font-medium">{h.name}</span>
                   <span className="ml-auto font-bold" style={{ color: "var(--danger)" }}>
                     {fmtPct(h.completion_rate as number | null)}
@@ -254,8 +255,10 @@ export default function ReportsPage() {
                 {typeof tr === "string" ? tr : tr.text}
               </li>
             ))}
-            {(insights?.insights ?? []).slice(0, 5).map((ins) => (
-              <li key={ins.kind} className="rounded-lg border px-3 py-2 text-xs" style={{ borderColor: "var(--line)", background: "var(--surface-2)" }}>
+            {(insights?.insights ?? []).slice(0, 5).map((ins, i) => (
+              // Several insights routinely share a `kind` (the backend emits
+              // one per observation), so `kind` alone is not a unique key.
+              <li key={`${ins.kind}-${i}`} className="rounded-lg border px-3 py-2 text-xs" style={{ borderColor: "var(--line)", background: "var(--surface-2)" }}>
                 <b style={{ color: ins.severity === "warning" ? "var(--warning)" : ins.severity === "error" ? "var(--danger)" : "var(--brand)" }}>
                   {ins.kind.replace(/_/g, " ")}
                 </b>{" "}
