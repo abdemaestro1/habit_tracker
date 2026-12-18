@@ -30,6 +30,36 @@ const STATUS_BUTTON: Record<RecordStatus, { label: string; bg: string; fg: strin
 };
 
 // ---------------------------------------------------------------------------
+// Amount helpers
+// ---------------------------------------------------------------------------
+
+/** The stored amount as editable text — "" when nothing was recorded. */
+function recordAmount(record: HabitRecord | null | undefined): string {
+  return record?.value !== null && record?.value !== undefined ? String(record.value) : "";
+}
+
+/** Empty or junk input means "no amount"; anything else is what was typed. */
+function parseAmount(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (trimmed === "") return null;
+  const amount = Number(trimmed);
+  return Number.isFinite(amount) ? amount : null;
+}
+
+/**
+ * The record an amount implies for a habit with a target: reaching (or
+ * beating) the target is Done, anything below it is Half, zero is Missed.
+ */
+function deriveRecord(
+  amount: number,
+  target: number,
+): { status: RecordStatus; value: number | null } {
+  if (amount <= 0) return { status: "not_completed", value: null };
+  if (amount >= target) return { status: "completed", value: amount };
+  return { status: "half_done", value: amount };
+}
+
+// ---------------------------------------------------------------------------
 // Date navigation helpers
 // ---------------------------------------------------------------------------
 function relativeLabel(iso: string, today: string): string | null {
@@ -58,9 +88,8 @@ function TrackerRow({
   const { habit, record, scheduled, history } = item;
   const [notesOpen, setNotesOpen] = useState(false);
   const [notes, setNotes] = useState(record?.notes ?? "");
-  const [value, setValue] = useState(
-    record?.value !== null && record?.value !== undefined ? String(record.value) : "",
-  );
+  const amountRef = useRef<HTMLInputElement>(null);
+  const [value, setValue] = useState(recordAmount(record));
 
   const status: RecordStatus | null = record?.status ?? null;
 
@@ -72,44 +101,123 @@ function TrackerRow({
   const isPartitioned = parts.length > 0;
   const doneParts = record?.parts_done ?? [];
 
-  // The amount question only appears for "half done" on a non-partitioned
-  // habit — partitions already answer "how much" part by part.
-  const showAmount = status === "half_done" && !isPartitioned;
+  const target = habit.target_value ?? 0;
+  // Count / duration / quantity habits with a target are recorded
+  // *dynamically*: the amount typed decides the status — reaching the target
+  // saves as Done, anything below it as Half.
+  const isDynamic = !isBoolean && !isPartitioned && target > 0;
+
+  // The amount box is always present for a dynamic habit (it *is* the
+  // record), and appears for "half done" on any other habit. Partitions
+  // already answer "how much" part by part.
+  const showAmount = !isPartitioned && (isDynamic || status === "half_done");
+
+  // What the amount currently in the box would be saved as.
+  const typed = parseAmount(value);
+  const planned = typed !== null && isDynamic ? deriveRecord(typed, target) : null;
+
+  // The amount as stored on the server — the box mirrors it.
+  const storedAmount = recordAmount(record);
+
+  // Saves for one row run strictly in order: the amount box blurs — and
+  // saves — the instant a status button is clicked, and those two writes
+  // must never land out of order.
+  const savesRef = useRef<Promise<void>>(Promise.resolve());
+  const enqueueSave = (fn: () => Promise<void>) => {
+    const run = savesRef.current.then(fn, fn);
+    savesRef.current = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  };
+
+  // A save started by a status button changes what the box should show
+  // (Done stores the target, Missed / Skip clear it) — but the box is never
+  // rewritten while the user is typing in it.
+  useEffect(() => {
+    const el = amountRef.current;
+    if (el && document.activeElement === el) return;
+    setValue(storedAmount);
+  }, [storedAmount]);
+
+  // Clicking ◐ Half asks "how much?" — put the caret in the box for the
+  // answer. A record that is already half done when the page loads is left
+  // alone.
+  const wantsAmountRef = useRef(false);
+  useEffect(() => {
+    if (!wantsAmountRef.current || status !== "half_done" || !showAmount) return;
+    wantsAmountRef.current = false;
+    amountRef.current?.focus();
+  }, [status, showAmount]);
 
   const setStatus = async (next: RecordStatus) => {
-    // Entering "half done" from another status starts a fresh question —
-    // don't pre-fill it with the full target from a previous "Done".
-    if (next === "half_done" && status !== "half_done") setValue("");
+    // "Half" asks how much. A full-target value left over from "Done" is
+    // cleared — it is not a partial amount — while a real partial (typed
+    // just now, or already recorded) stays in the box.
+    const keepForHalf =
+      typed !== null && (status === "half_done" || (isDynamic && typed < target));
+    if (next === "half_done") {
+      if (!keepForHalf) setValue("");
+      // Put the caret in the box for the answer: right away when it is
+      // already on screen, otherwise as soon as it mounts (boolean habits,
+      // whose box only exists once the row is half done).
+      if (amountRef.current) amountRef.current.focus();
+      else wantsAmountRef.current = true;
+    }
+
+    // Amount stored with the status. "Half" keeps the partial amount; "Done"
+    // keeps an amount that reaches the target (overachievement) and sends
+    // nothing otherwise, so the backend stores the full target.
+    let amount: number | null = null;
+    if (next === "half_done") amount = keepForHalf ? typed : null;
+    else if (next === "completed" && isDynamic && typed !== null && typed >= target) {
+      amount = typed;
+    }
+
     const payload: Partial<HabitRecord> = {
       habit_id: habit.id,
       date,
       status: next,
       notes,
-      // "Done" sends no amount: the backend stores the target (100%).
-      value: next === "half_done" && value !== "" ? Number(value) : null,
+      value: amount,
     };
     if (isPartitioned) {
       // Keep the part chips in step with the button the user pressed.
       payload.parts_done = next === "completed" ? parts : [];
     }
-    await onSave(payload);
+    await enqueueSave(() => onSave(payload));
   };
 
   const saveValue = async () => {
-    if (!status) return;
-    // Only "half done" records an amount — a Done/missed/skipped row keeps
-    // the semantics of its status (Done = the full target, always 100%).
-    // Partitioned habits re-derive their percentage from the parts instead.
-    const amount =
-      status === "half_done" && !isPartitioned && value !== "" ? Number(value) : null;
-    await onSave({
-      habit_id: habit.id,
-      date,
-      status,
-      value: amount,
-      parts_done: isPartitioned ? doneParts : undefined,
-      notes,
-    });
+    // Clicking a status button blurs the box first: only write when
+    // something actually changed.
+    if (value === storedAmount && notes === (record?.notes ?? "")) return;
+
+    let next = status;
+    let amount: number | null = null;
+    if (planned) {
+      // Dynamic habit: the amount typed *is* the record.
+      next = planned.status;
+      amount = planned.value;
+    } else if (status === "half_done" && !isPartitioned) {
+      // Boolean habit: "half done" stores the percentage typed.
+      amount = typed;
+    }
+
+    if (!next) return; // nothing recorded yet and nothing typed
+    const finalStatus: RecordStatus = next;
+
+    await enqueueSave(() =>
+      onSave({
+        habit_id: habit.id,
+        date,
+        status: finalStatus,
+        value: amount,
+        parts_done: isPartitioned ? doneParts : undefined,
+        notes,
+      }),
+    );
   };
 
   const togglePart = async (name: string) => {
@@ -123,14 +231,16 @@ function TrackerRow({
         : next.length === parts.length
           ? "completed"
           : "half_done";
-    await onSave({
-      habit_id: habit.id,
-      date,
-      status: derived,
-      parts_done: next,
-      value: null,
-      notes,
-    });
+    await enqueueSave(() =>
+      onSave({
+        habit_id: habit.id,
+        date,
+        status: derived,
+        parts_done: next,
+        value: null,
+        notes,
+      }),
+    );
   };
 
   const amountLabel = isBoolean ? "How much?" : isTimed ? "Minutes" : habit.target_unit || "Amount";
@@ -246,7 +356,7 @@ function TrackerRow({
         </div>
       )}
 
-      {/* Amount (half done only) + notes row */}
+      {/* Amount + notes row */}
       {(showAmount || status || record?.notes) && (
         <div className="mt-3 flex flex-wrap items-end gap-2">
           {showAmount && (
@@ -256,6 +366,7 @@ function TrackerRow({
               </label>
               <div className="flex items-center gap-1.5">
                 <input
+                  ref={amountRef}
                   id={`v-${habit.id}`}
                   type="number"
                   min="0"
@@ -269,8 +380,7 @@ function TrackerRow({
                   onKeyDown={(e) => {
                     if (e.key === "Enter") void saveValue();
                   }}
-                  disabled={saving || !status}
-                  autoFocus
+                  disabled={!scheduled || (!status && !isDynamic)}
                 />
                 {amountHint && (
                   <span className="shrink-0 text-[0.68rem]" style={{ color: "var(--faint)" }}>
@@ -278,6 +388,20 @@ function TrackerRow({
                   </span>
                 )}
               </div>
+              {planned && (
+                <div
+                  className="mt-0.5 text-[0.68rem] font-semibold"
+                  style={{ color: STATUS_BUTTON[planned.status].fg }}
+                  title="This amount saves as…"
+                >
+                  saves as{" "}
+                  {planned.status === "completed"
+                    ? "Done"
+                    : planned.status === "half_done"
+                      ? "Half"
+                      : "Missed"}
+                </div>
+              )}
             </div>
           )}
           <button
@@ -547,9 +671,12 @@ export default function TrackerPage() {
             <span className="font-semibold">Shortcuts:</span>
             <span>
               Click <b>✓ Done</b> for the full habit, or <b>◐ Half</b> to record partial
-              progress (e.g. 60 of 100). Habits with parts derive their status from the
-              parts you tick. Skipped days never count against you; missing days are
-              reported as <i>not recorded</i>, never as failures. On the keyboard,{" "}
+              progress (e.g. 60 of 100). Habits with a target (minutes, reps, km) save
+              themselves from the amount box — type what you actually did and it stores{" "}
+              <b>Done</b> once it reaches the target and <b>Half</b> below it. Habits with
+              parts derive their status from the parts you tick. Skipped days never count
+              against you; missing days are reported as <i>not recorded</i>, never as
+              failures. On the keyboard,{" "}
               <b>←</b> / <b>→</b> move one day and <b>T</b> returns to today.
             </span>
           </div>

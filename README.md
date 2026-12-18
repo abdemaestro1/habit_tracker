@@ -18,7 +18,7 @@ ActionLog helps you understand your behaviour objectively through recorded actio
 | Page | What it does |
 |---|---|
 | **Dashboard** | Active habits, today's progress, completion rate, time invested, consistency streak, weekly overview, 30-day completion trend, 16-week calendar heatmap, recent activity. |
-| **Daily Tracker** | Pick any date and record every habit: completed / half done / not completed / skipped, actual values, notes. Saves immediately (no page reload), with per-habit history dots for quick editing of previous days. Each row shows the habit's description; `←` / `→` step a day, `T` returns to today, and a fully-completed day earns a confetti burst. |
+| **Daily Tracker** | Pick any date and record every habit: completed / half done / not completed / skipped, actual values, notes. For habits with a target (minutes, reps, km) the amount box is the record: type what you actually did and it saves itself — **at or above the target as done, below it as half done**. Saves immediately (no page reload), with per-habit history dots for quick editing of previous days. Each row shows the habit's description; `←` / `→` step a day, `T` returns to today, and a fully-completed day earns a confetti burst. |
 | **Habits** | Create, edit, archive and delete habits. Four tracking types, custom categories, every-day or selected-weekday schedules, a priority (low → urgent) and optional **partitions** (e.g. PRAY → FAJR / DOHR / ASR / MA8REB / ISHA). Cards are grouped by how often they run. |
 | **Calendar** | Advanced month / week / day / list grid plotting scheduled / completed / half done / missed / skipped habits, goals, milestones and reminders, with a date-range filter, click-through detail, week numbers and a jump-to-date picker. |
 | **Goals** | Long-term outcomes with milestones and manual or habit-computed progress. **Progress never auto-completes a goal** — reaching 100 % or finishing every milestone never closes it; only an explicit status change does. Every card carries an in-place status control (Not started / In progress / Completed / Paused / Cancelled). |
@@ -41,7 +41,7 @@ ActionLog helps you understand your behaviour objectively through recorded actio
 | Status | Meaning | In completion rate? |
 |---|---|---|
 | **Completed** | You performed the whole action (a partitioned habit: every part). | ✅ numerator |
-| **Half done** | Partial progress — asks *how much* (e.g. 60 of 100), or is derived from the parts ticked. | ✅ denominator only |
+| **Half done** | Partial progress — type the amount and it is picked for you (60 of 100 → half done, 100 of 100 → completed), or it is derived from the parts ticked. | ✅ denominator only |
 | **Not completed** | You confirmed it did not happen. | ✅ denominator |
 | **Skipped** | Deliberately not attempted. | ❌ reported separately |
 | **Not recorded** | No record stored — may just be forgotten. | ❌ reported as missing data |

@@ -3,8 +3,9 @@
 Covers the critical paths named in the project spec plus the habit
 feature set:
 
-  1. Tracker CRUD      — create a habit, record it, change it, verify the
-                         record survives a page reload, then delete it.
+  1. Tracker CRUD      — create a habit, record it (the amount typed decides
+                         Done vs Half), change it, verify the record survives
+                         a page reload, then delete it.
   2. Goal + milestone  — create a goal, add milestones, complete one, check
                          that progress is NOT auto-completed, then delete.
   3. Reminder tick     — create a due reminder, tick the scheduler, assert a
@@ -140,6 +141,20 @@ def fill_checked(page, selector: str, value: str) -> None:
         )
 
 
+def wait_value(page, box, expected: str, timeout_ms: int = 5000) -> str:
+    """Poll a controlled input until it shows `expected`.
+
+    React re-renders (and rewrites a controlled input) asynchronously, so a
+    single read can catch the value from the previous render.
+    """
+    deadline = time.time() + timeout_ms / 1000
+    value = box.input_value()
+    while value != expected and time.time() < deadline:
+        page.wait_for_timeout(100)
+        value = box.input_value()
+    return value
+
+
 def close_modal_or_explain(page, what: str) -> None:
     """Wait for the modal to close; if it stays open, report the toast."""
     try:
@@ -191,9 +206,14 @@ def test_tracker_crud(page) -> str:
     row.get_by_text("Completed", exact=True).wait_for(timeout=15000)
     check("tracker records completion", True)
 
-    # --- "Done" means 100%: it never asks for an amount ------------------
-    check("done offers no amount field",
-          row.locator('input[type="number"]').count() == 0)
+    # --- a habit with a target always shows the amount box ---------------
+    # "Done" stores the full target in it, and the amount typed there
+    # decides Done vs Half when it is saved (checked further down).
+    value_box = row.get_by_placeholder("of 5")
+    check("target habit always shows the amount box", value_box.count() == 1)
+    check("done stores the full target in the amount box",
+          wait_value(page, value_box, "5") == "5",
+          value_box.input_value())
 
     # --- it survives a reload (server-side persistence) -----------------
     page.reload()
@@ -203,9 +223,12 @@ def test_tracker_crud(page) -> str:
     check("record persists across reload", True)
 
     # --- "half done" asks how much of the target -------------------------
-    row.locator('button[title="Half done"]').click()
     value_box = row.get_by_placeholder("of 5")
+    row.locator('button[title="Half done"]').click()
     value_box.wait_for(timeout=15000)
+    # A full target left over from "Done" is cleared: it is not a partial.
+    check("half done clears the full target from the box",
+          wait_value(page, value_box, "") == "", value_box.input_value())
     value_box.fill("3")
     value_box.press("Enter")
     page.wait_for_timeout(1200)
@@ -213,9 +236,27 @@ def test_tracker_crud(page) -> str:
     check("half done asks for the amount", True)
 
     _, tracker = http(f"/api/tracker?date={date.today().isoformat()}")
-    mine = [h for h in tracker["habits"] if h["habit"]["name"] == name]
-    rec = mine[0]["record"] if mine else None
+    rec = record_for(tracker, name)
     check("partial amount stored against the half-done status",
+          bool(rec) and rec["status"] == "half_done" and rec["value"] == 3.0,
+          rec and f"{rec['status']} value={rec['value']}")
+
+    # --- the amount decides the status on save ---------------------------
+    value_box.fill("7")  # over the target (5) → Done, amount kept
+    value_box.press("Enter")
+    row.get_by_text("Completed", exact=True).wait_for(timeout=15000)
+    _, tracker = http(f"/api/tracker?date={date.today().isoformat()}")
+    rec = record_for(tracker, name)
+    check("amount over the target saves as Done",
+          bool(rec) and rec["status"] == "completed" and rec["value"] == 7.0,
+          rec and f"{rec['status']} value={rec['value']}")
+
+    value_box.fill("3")  # under the target → Half
+    value_box.press("Enter")
+    row.get_by_text("Half done", exact=True).wait_for(timeout=15000)
+    _, tracker = http(f"/api/tracker?date={date.today().isoformat()}")
+    rec = record_for(tracker, name)
+    check("amount under the target saves as Half",
           bool(rec) and rec["status"] == "half_done" and rec["value"] == 3.0,
           rec and f"{rec['status']} value={rec['value']}")
 
